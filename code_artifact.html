@@ -1,0 +1,2182 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#F5F4F0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="말풍선 번역기" />
+  <title>말풍선 번역기</title>
+
+  <!-- Pretendard & Noto Sans KR Web Fonts -->
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', '-apple-system', 'BlinkMacSystemFont', 'Apple SD Gothic Neo', 'Noto Sans KR', 'sans-serif'],
+          },
+          colors: {
+            paper: '#F5F4F0',
+            ink: '#18181B',
+            muted: '#71717A',
+            line: '#E5E4DF',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons (monochrome 1.75px stroke) -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #F5F4F0;
+      color: #18181B;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app-shell {
+      height: 100dvh;
+      max-height: 100dvh;
+      padding-top: env(safe-area-inset-top);
+    }
+
+    .safe-bottom {
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    .viewer-touch-zone {
+      touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .viewer-touch-zone img {
+      -webkit-user-drag: none;
+      pointer-events: none;
+    }
+
+    .slider-touch-zone {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    .sheet-backdrop {
+      transition: opacity 0.22s ease;
+    }
+    .sheet-panel {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Drag ghost floating element */
+    .drag-ghost {
+      position: fixed;
+      z-index: 9999;
+      pointer-events: none;
+      transform: scale(1.04);
+      box-shadow: 0 12px 28px rgba(24, 24, 27, 0.18);
+      border-radius: 12px;
+      overflow: hidden;
+      opacity: 0.94;
+    }
+
+    /* Drop target indicator */
+    .drop-target-active {
+      outline: 2px solid #18181B;
+      outline-offset: 2px;
+    }
+
+    /* File dropzone highlight */
+    .file-drop-active {
+      background-color: #ECEAE3 !important;
+      border-color: #18181B !important;
+    }
+  </style>
+</head>
+<body class="sm:bg-[#E7E5DE] sm:flex sm:items-center sm:justify-center overflow-hidden font-sans antialiased">
+
+  <!-- ==================== MOBILE APP SHELL ==================== -->
+  <div id="appShell" class="app-shell w-full max-w-[500px] sm:h-[calc(100dvh-24px)] sm:max-h-[920px] sm:rounded-[24px] sm:border sm:border-line bg-paper flex flex-col relative overflow-hidden">
+
+    <!-- ==================== 1. TOP HEADER BAR ==================== -->
+    <header class="h-[52px] shrink-0 px-4 bg-paper border-b border-line flex items-center justify-between z-20">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="text-[15px] font-bold tracking-tight text-ink">말풍선 번역기</span>
+        <span id="headerPageCount" class="hidden text-[12px] font-semibold text-muted tabular-nums px-2 py-0.5 rounded-md bg-white border border-line">
+          1 / 1
+        </span>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Page Manager Button (Visible when pages exist) -->
+        <button
+          id="openManagerBtn"
+          onclick="openPageManager()"
+          class="hidden h-8 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[12px] font-semibold flex items-center gap-1.5 transition-colors"
+        >
+          <i data-lucide="layout-grid" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+          <span>페이지 정리</span>
+        </button>
+
+        <!-- Settings Button -->
+        <button
+          onclick="openSheet('settingsSheet')"
+          class="h-8 w-8 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 flex items-center justify-center transition-colors relative"
+          aria-label="설정"
+        >
+          <i data-lucide="sliders-horizontal" stroke-width="1.75" class="w-4 h-4"></i>
+          <span id="apiKeyDot" class="hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-ink"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== TOP TOAST CONTAINER ==================== -->
+    <div id="toastContainer" class="absolute top-[60px] left-4 right-4 z-[70] flex flex-col items-center gap-2 pointer-events-none"></div>
+
+    <!-- Hidden Multiple File Input -->
+    <input id="fileInput" type="file" accept="image/*" multiple class="hidden" />
+
+    <!-- ==================== 2. MAIN WORKSPACE ==================== -->
+    <main class="flex-1 flex flex-col min-h-0 overflow-hidden relative">
+
+      <!-- ========== STATE 1: EMPTY UPLOAD VIEW ========== -->
+      <section id="emptyState" class="flex-1 flex flex-col items-center justify-center p-5">
+        <div
+          id="emptyDropZone"
+          onclick="triggerFilePicker()"
+          class="w-full bg-white rounded-2xl border border-dashed border-zinc-300 active:border-ink p-8 flex flex-col items-center text-center transition-colors cursor-pointer"
+        >
+          <div class="w-12 h-12 rounded-xl bg-paper border border-line text-ink flex items-center justify-center mb-4">
+            <i data-lucide="images" stroke-width="1.75" class="w-6 h-6"></i>
+          </div>
+
+          <h1 class="text-[17px] font-bold text-ink tracking-tight">
+            만화 이미지 불러오기
+          </h1>
+          <p class="text-[13px] text-muted mt-1.5 leading-relaxed">
+            여러 장을 한 번에 선택하거나 끌어다 놓으세요.<br />
+            올린 뒤에도 계속 이어서 추가할 수 있습니다.
+          </p>
+
+          <div class="mt-6 w-full py-3 px-4 rounded-xl bg-ink text-white text-[14px] font-semibold flex items-center justify-center gap-2">
+            <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
+            <span>사진 선택 (다중 가능)</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== STATE 2: MULTI-PAGE VIEWER ========== -->
+      <section id="viewerState" class="hidden flex-1 flex flex-col min-h-0 overflow-hidden">
+
+        <!-- Sub-toolbar: File name + Compare / Edit / Fullscreen tools -->
+        <div class="px-3.5 pt-2 pb-1.5 flex items-center justify-between gap-2 shrink-0">
+          <span id="fileNameLabel" class="text-[12px] font-medium text-muted truncate min-w-0">page_01.png</span>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div id="translatedTools" class="hidden flex items-center gap-1.5 shrink-0">
+              <!-- Hold vs Slider Segmented Control -->
+              <div class="bg-[#E8E6E0] p-0.5 rounded-lg flex items-center">
+                <button
+                  id="modeHoldBtn"
+                  onclick="setCompareMode('hold')"
+                  class="px-2 py-1 rounded-md text-[11px] font-semibold transition-colors bg-white text-ink"
+                >
+                  꾹 눌러 비교
+                </button>
+                <button
+                  id="modeSliderBtn"
+                  onclick="setCompareMode('slider')"
+                  class="px-2 py-1 rounded-md text-[11px] font-semibold transition-colors text-muted"
+                >
+                  슬라이더
+                </button>
+              </div>
+
+              <!-- Edit Bubbles Button -->
+              <button
+                onclick="openEditSheet()"
+                class="h-7 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+              >
+                <i data-lucide="pencil" stroke-width="1.75" class="w-3 h-3"></i>
+                <span>대사 편집</span>
+              </button>
+            </div>
+
+            <!-- Fullscreen Button -->
+            <button
+              onclick="openFullscreen()"
+              class="h-7 px-2 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+              aria-label="전체화면"
+            >
+              <i data-lucide="maximize-2" stroke-width="1.75" class="w-3 h-3"></i>
+              <span>전체화면</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Main Image Stage -->
+        <div class="flex-1 min-h-0 px-3 py-1 flex items-center justify-center relative">
+          <div
+            id="viewerStage"
+            class="w-full h-full bg-white rounded-2xl border border-line flex items-center justify-center relative overflow-hidden p-2"
+          >
+            <!-- A. Swipe + Press-and-Hold Image Area -->
+            <div
+              id="holdImageArea"
+              class="viewer-touch-zone w-full h-full flex items-center justify-center relative"
+              oncontextmenu="return false;"
+            >
+              <img
+                id="mainImage"
+                src=""
+                alt="만화 페이지"
+                class="max-w-full max-h-full object-contain rounded-lg transition-transform duration-150"
+              />
+
+              <!-- Status Tag (원본 / 한국어) -->
+              <div
+                id="imageBadge"
+                class="hidden absolute top-2 left-2 px-2 py-0.5 rounded-md text-[11px] font-semibold pointer-events-none"
+              >
+                한국어
+              </div>
+
+              <!-- Subtle Hold Hint -->
+              <div
+                id="holdHintBadge"
+                class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-ink/75 text-white text-[11px] font-medium pointer-events-none whitespace-nowrap"
+              >
+                길게 누르면 원본 · 탭하면 버튼 숨김
+              </div>
+            </div>
+
+            <!-- B. Comparison Slider Area (swipe disabled while dragging) -->
+            <div
+              id="sliderArea"
+              class="hidden slider-touch-zone relative flex items-center justify-center max-w-full max-h-full overflow-hidden rounded-lg"
+              oncontextmenu="return false;"
+            >
+              <img id="sliderAfterImg" src="" alt="번역본" class="block max-w-full max-h-full object-contain pointer-events-none" />
+
+              <div id="sliderBeforeClip" class="absolute inset-0 overflow-hidden pointer-events-none" style="clip-path: inset(0 50% 0 0);">
+                <img id="sliderBeforeImg" src="" alt="원본" class="block w-full h-full object-contain pointer-events-none" />
+              </div>
+
+              <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-ink/80 text-white text-[11px] font-semibold pointer-events-none">원본</span>
+              <span class="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-white/95 text-ink border border-line text-[11px] font-semibold pointer-events-none">한국어</span>
+
+              <!-- Draggable Divider -->
+              <div id="sliderDivider" class="absolute top-0 bottom-0 w-[2px] bg-ink pointer-events-none" style="left: 50%;">
+                <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-ink border-2 border-white flex items-center justify-center text-white shadow-md">
+                  <i data-lucide="move-horizontal" stroke-width="1.75" class="w-4 h-4"></i>
+                </div>
+              </div>
+            </div>
+
+            <!-- Prev & Next Arrows (Tap image to toggle) -->
+            <button
+              id="prevPageBtn"
+              onclick="goToPage(state.currentIndex - 1)"
+              class="hidden absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 border border-line text-ink active:bg-zinc-100 flex items-center justify-center shadow-sm z-10 transition-opacity duration-200"
+              aria-label="이전 페이지"
+            >
+              <i data-lucide="chevron-left" stroke-width="1.75" class="w-5 h-5"></i>
+            </button>
+            <button
+              id="nextPageBtn"
+              onclick="goToPage(state.currentIndex + 1)"
+              class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 border border-line text-ink active:bg-zinc-100 flex items-center justify-center shadow-sm z-10 transition-opacity duration-200"
+              aria-label="다음 페이지"
+            >
+              <i data-lucide="chevron-right" stroke-width="1.75" class="w-5 h-5"></i>
+            </button>
+
+            <!-- Translating Progress Overlay -->
+            <div id="translatingOverlay" class="hidden absolute inset-0 bg-white/88 backdrop-blur-[2px] z-20 flex flex-col items-center justify-center p-6 text-center">
+              <div class="w-full max-w-[250px] bg-paper rounded-xl border border-line p-4 flex flex-col items-center gap-3">
+                <i data-lucide="loader-2" stroke-width="1.75" class="w-5 h-5 text-ink animate-spin"></i>
+                <p id="progressStepText" class="text-[13px] font-semibold text-ink">번역 중...</p>
+                <div class="w-full h-1.5 bg-[#E5E4DF] rounded-full overflow-hidden">
+                  <div id="progressBarFill" class="h-full bg-ink rounded-full transition-all duration-300" style="width: 25%;"></div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ==================== 3. HORIZONTAL THUMBNAIL STRIP (Drag-to-Reorder + Append) ==================== -->
+        <div class="shrink-0 px-3 pt-1.5 pb-1.5">
+          <div id="thumbStrip" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+            <!-- Rendered by JS: thumbnail cards + '+' append card -->
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- ==================== 4. BOTTOM ACTION BAR ==================== -->
+    <footer id="bottomActionBar" class="hidden shrink-0 bg-white border-t border-line px-3 pt-2.5 safe-bottom z-20">
+
+      <!-- Untranslated Current Page -->
+      <div id="barUntranslated" class="flex items-center gap-2">
+        <button
+          id="translateAllBtnA"
+          onclick="runBatchTranslation()"
+          class="hidden min-h-[48px] px-3.5 rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[13px] font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+        >
+          <i data-lucide="layers" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>전체 번역</span>
+        </button>
+
+        <button
+          onclick="runCurrentTranslation()"
+          class="flex-1 min-h-[48px] px-4 rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+        >
+          <i data-lucide="languages" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>이 페이지 번역</span>
+        </button>
+      </div>
+
+      <!-- Translated Current Page -->
+      <div id="barTranslated" class="hidden flex items-center gap-2">
+        <button
+          id="peekBtn"
+          class="viewer-touch-zone min-h-[48px] px-3.5 rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[13px] font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+          oncontextmenu="return false;"
+        >
+          <i data-lucide="eye" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>원본</span>
+        </button>
+
+        <button
+          id="translateAllBtnB"
+          onclick="runBatchTranslation()"
+          class="hidden min-h-[48px] px-3 rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[13px] font-semibold flex items-center justify-center gap-1 shrink-0 transition-colors"
+        >
+          <i data-lucide="layers" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>남은 번역</span>
+        </button>
+
+        <button
+          onclick="saveCurrentPage()"
+          class="flex-1 min-h-[48px] px-3.5 rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+        >
+          <i data-lucide="download" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>저장</span>
+        </button>
+
+        <button
+          id="saveAllBtn"
+          onclick="saveAllTranslated()"
+          class="hidden min-h-[48px] px-3 rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[13px] font-semibold flex items-center justify-center gap-1 shrink-0 transition-colors"
+          title="번역된 페이지 모두 저장"
+        >
+          <i data-lucide="folder-down" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>전체 저장</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- ==================== 5. PAGE MANAGER BOTTOM SHEET (3-Col Grid Reorder / Append / Delete) ==================== -->
+    <div id="managerSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('managerSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[85%] flex flex-col translate-y-full border-t border-line">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('managerSheet')">
+          <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
+        </div>
+
+        <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
+          <div>
+            <h2 class="text-[15px] font-bold text-ink">페이지 정리</h2>
+            <p class="text-[11px] text-muted">카드를 길게 눌러 끌어다 놓으면 순서가 바뀝니다</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="clearAllBtn"
+              onclick="handleClearAllClick()"
+              class="h-8 px-2.5 rounded-lg bg-white border border-line text-muted active:text-red-600 text-[12px] font-semibold transition-colors"
+            >
+              전체 비우기
+            </button>
+            <button onclick="closeSheet('managerSheet')" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center">
+              <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="p-4 overflow-y-auto flex-1">
+          <div id="managerGrid" class="grid grid-cols-3 gap-2.5">
+            <!-- Rendered by JS -->
+          </div>
+        </div>
+
+        <div class="p-3.5 pt-2.5 bg-white border-t border-line safe-bottom shrink-0 flex gap-2">
+          <button
+            onclick="triggerFilePicker()"
+            class="flex-1 min-h-[46px] rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[14px] font-semibold flex items-center justify-center gap-1.5"
+          >
+            <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
+            <span>사진 추가</span>
+          </button>
+          <button
+            onclick="closeSheet('managerSheet')"
+            class="flex-1 min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold"
+          >
+            완료
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 6. BUBBLE EDIT BOTTOM SHEET ("대사 편집") ==================== -->
+    <div id="editSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('editSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[82%] flex flex-col translate-y-full border-t border-line">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('editSheet')">
+          <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
+        </div>
+        <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
+          <div>
+            <h2 class="text-[15px] font-bold text-ink">대사 편집</h2>
+            <p class="text-[11px] text-muted">수정하거나 끄면 현재 이미지에 바로 반영됩니다</p>
+          </div>
+          <button onclick="closeSheet('editSheet')" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center">
+            <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div id="bubbleEditList" class="p-4 overflow-y-auto space-y-2.5 flex-1">
+          <!-- Rendered by JS -->
+        </div>
+
+        <div class="p-3.5 pt-2.5 bg-white border-t border-line safe-bottom shrink-0">
+          <button
+            onclick="closeSheet('editSheet')"
+            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold"
+          >
+            완료
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 7. SETTINGS BOTTOM SHEET ==================== -->
+    <div id="settingsSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('settingsSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[88%] flex flex-col translate-y-full border-t border-line">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('settingsSheet')">
+          <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
+        </div>
+
+        <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
+          <h2 class="text-[15px] font-bold text-ink">설정</h2>
+          <button onclick="closeSheet('settingsSheet')" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center">
+            <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="p-4 overflow-y-auto space-y-5 safe-bottom">
+
+          <!-- Server Passcode (Optional for Vercel Deployment) -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
+            <label class="text-[12px] font-bold text-ink block">앱 비밀번호 (Vercel 잠금용 · 선택)</label>
+            <div class="flex gap-2">
+              <input
+                id="passcodeInput"
+                type="password"
+                placeholder="Vercel에 APP_PASSCODE 설정 시 입력"
+                class="flex-1 h-10 px-3 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink"
+              />
+              <button
+                onclick="savePasscode()"
+                class="h-10 px-3.5 rounded-lg bg-ink active:bg-zinc-800 text-white text-[12px] font-semibold shrink-0"
+              >
+                저장
+              </button>
+            </div>
+            <p class="text-[11px] text-muted leading-relaxed">
+              Vercel 환경변수에 <code class="px-1 py-0.5 rounded bg-paper text-ink">GEMINI_API_KEY</code>를 넣어두면 아래 API 키는 비워두셔도 서버에서 안전하게 연결됩니다.
+            </p>
+          </div>
+
+          <!-- Personal API Key -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-[12px] font-bold text-ink">직접 연결용 API 키 (선택)</label>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-[11px] font-semibold text-muted underline underline-offset-2 hover:text-ink"
+              >
+                무료 발급
+              </a>
+            </div>
+            <div class="flex gap-2">
+              <input
+                id="apiKeyInput"
+                type="password"
+                placeholder="비워두면 Vercel 서버(/api/translate) 사용"
+                class="flex-1 h-10 px-3 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink"
+              />
+              <button
+                onclick="saveApiKey()"
+                class="h-10 px-3.5 rounded-lg bg-ink active:bg-zinc-800 text-white text-[12px] font-semibold shrink-0"
+              >
+                저장
+              </button>
+            </div>
+            <p class="text-[11px] text-muted leading-relaxed">
+              입력한 키는 이 기기 브라우저에만 저장됩니다.
+            </p>
+          </div>
+
+          <!-- Tone Selector -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
+            <label class="text-[12px] font-bold text-ink block">번역 말투</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button onclick="setTone('natural')" id="toneNatural" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">
+                만화체
+              </button>
+              <button onclick="setTone('casual')" id="toneCasual" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">
+                반말 위주
+              </button>
+              <button onclick="setTone('polite')" id="tonePolite" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">
+                존댓말 위주
+              </button>
+            </div>
+          </div>
+
+          <!-- Font Size Slider -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-[12px] font-bold text-ink">식자 글자 크기</label>
+              <span id="fontScaleLabel" class="text-[12px] font-semibold text-muted tabular-nums">100%</span>
+            </div>
+            <input
+              id="fontScaleSlider"
+              type="range"
+              min="0.75"
+              max="1.25"
+              step="0.05"
+              value="1.0"
+              oninput="onFontScaleChange(this.value)"
+              class="w-full accent-[#18181B] h-1.5 bg-line rounded-lg cursor-pointer"
+            />
+          </div>
+
+          <!-- Add to Home Screen Guide -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-1.5">
+            <p class="text-[12px] font-bold text-ink">개인 앱으로 쓰기</p>
+            <p class="text-[11px] text-muted leading-relaxed">
+              1. 위 링크에서 무료 API 키를 발급해 저장합니다.<br />
+              2. 이 HTML 파일을 GitHub Pages나 Vercel에 올립니다.<br />
+              3. 모바일 브라우저 메뉴에서 <strong>홈 화면에 추가</strong>를 누르면 일반 앱처럼 열립니다.
+            </p>
+          </div>
+
+          <button
+            onclick="closeSheet('settingsSheet')"
+            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold"
+          >
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 8. FULLSCREEN VIEWER MODAL ==================== -->
+    <div id="fullscreenModal" class="hidden fixed inset-0 z-[60] bg-[#09090B] flex flex-col select-none">
+
+      <!-- Full-bleed Image Touch Zone -->
+      <div
+        id="fsTouchZone"
+        class="viewer-touch-zone absolute inset-0 flex items-center justify-center overflow-hidden"
+        oncontextmenu="return false;"
+      >
+        <img
+          id="fsImage"
+          src=""
+          alt="전체화면 페이지"
+          class="w-full h-full object-contain transition-transform duration-150"
+        />
+      </div>
+
+      <!-- Top Overlay Bar (Tap-to-Toggle) -->
+      <div
+        id="fsTopBar"
+        class="relative z-10 px-4 pb-3 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent transition-opacity duration-200"
+        style="padding-top: max(14px, env(safe-area-inset-top));"
+      >
+        <div class="flex items-center gap-2">
+          <span id="fsPageCount" class="px-2.5 py-1 rounded-lg bg-white/15 text-white text-[12px] font-semibold tabular-nums backdrop-blur-sm">
+            1 / 1
+          </span>
+          <span id="fsStatusBadge" class="hidden px-2 py-1 rounded-lg bg-white/15 text-white text-[11px] font-semibold backdrop-blur-sm">
+            한국어
+          </span>
+        </div>
+
+        <button
+          onclick="closeFullscreen()"
+          class="w-9 h-9 rounded-full bg-white/15 active:bg-white/25 text-white flex items-center justify-center backdrop-blur-sm transition-colors"
+          aria-label="전체화면 닫기"
+        >
+          <i data-lucide="x" stroke-width="1.75" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Left / Right Nav Arrows (Tap-to-Toggle) -->
+      <button
+        id="fsPrevBtn"
+        onclick="goToPage(state.currentIndex - 1)"
+        class="hidden absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/50 border border-white/15 text-white active:bg-black/75 flex items-center justify-center backdrop-blur-sm transition-opacity duration-200"
+        aria-label="이전 페이지"
+      >
+        <i data-lucide="chevron-left" stroke-width="1.75" class="w-5 h-5"></i>
+      </button>
+      <button
+        id="fsNextBtn"
+        onclick="goToPage(state.currentIndex + 1)"
+        class="hidden absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/50 border border-white/15 text-white active:bg-black/75 flex items-center justify-center backdrop-blur-sm transition-opacity duration-200"
+        aria-label="다음 페이지"
+      >
+        <i data-lucide="chevron-right" stroke-width="1.75" class="w-5 h-5"></i>
+      </button>
+
+      <!-- Bottom Overlay Bar (Tap-to-Toggle) -->
+      <div
+        id="fsBottomBar"
+        class="mt-auto relative z-10 px-4 pt-6 flex flex-col items-center gap-2.5 bg-gradient-to-t from-black/70 to-transparent transition-opacity duration-200"
+        style="padding-bottom: max(18px, env(safe-area-inset-bottom));"
+      >
+        <button
+          id="fsPeekBtn"
+          class="hidden viewer-touch-zone h-10 px-4 rounded-full bg-white/15 active:bg-white/25 border border-white/15 text-white text-[12px] font-semibold flex items-center gap-1.5 backdrop-blur-sm"
+          oncontextmenu="return false;"
+        >
+          <i data-lucide="eye" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>원본 보기 (길게 누르기)</span>
+        </button>
+        <p class="text-[11px] text-white/65 font-medium">
+          화면을 한 번 탭하면 버튼 숨김 · 좌우 스와이프로 이동
+        </p>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ==================== SCRIPT ==================== -->
+  <script>
+    // =========================================================================
+    // CONFIGURATION & STATE
+    // =========================================================================
+    const ENV_API_KEY = ""; // Runtime-injected key if available
+    const STORAGE_KEYS = {
+      API_KEY: 'manga_tr_api_key',
+      PASSCODE: 'manga_tr_passcode',
+      TONE: 'manga_tr_tone',
+      FONT_SCALE: 'manga_tr_font_scale'
+    };
+
+    const state = {
+      pages: [], // { id, name, file, originalUrl, width, height, bubbles: [], translatedUrl: null, translatedBlob: null }
+      currentIndex: 0,
+      compareMode: 'hold', // 'hold' | 'slider'
+      sliderPercent: 50,
+      isPeeking: false,
+      isBusy: false,
+      clearConfirmPending: false,
+      normalArrowsVisible: true,
+      isFullscreen: false,
+      fsControlsVisible: true,
+      settings: {
+        apiKey: '',
+        passcode: '',
+        tone: 'natural', // 'natural' | 'casual' | 'polite'
+        fontScale: 1.0
+      }
+    };
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadSettings();
+      lucide.createIcons();
+      setupFileInput();
+      setupFileDragDrop();
+      setupViewerGestures();
+      setupFullscreenGestures();
+      setupTouchSlider();
+      setupKeyboardNavigation();
+      renderSettingsUI();
+      renderUI();
+    });
+
+    function loadSettings() {
+      try {
+        state.settings.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
+        state.settings.passcode = localStorage.getItem(STORAGE_KEYS.PASSCODE) || '';
+        state.settings.tone = localStorage.getItem(STORAGE_KEYS.TONE) || 'natural';
+        const savedScale = parseFloat(localStorage.getItem(STORAGE_KEYS.FONT_SCALE));
+        if (!Number.isNaN(savedScale) && savedScale >= 0.75 && savedScale <= 1.25) {
+          state.settings.fontScale = savedScale;
+        }
+      } catch (err) {
+        console.warn('설정 불러오기 실패:', err);
+      }
+    }
+
+    function getCurrentPage() {
+      if (state.pages.length === 0) return null;
+      if (state.currentIndex < 0) state.currentIndex = 0;
+      if (state.currentIndex >= state.pages.length) state.currentIndex = state.pages.length - 1;
+      return state.pages[state.currentIndex];
+    }
+
+    // =========================================================================
+    // TOAST NOTIFICATION
+    // =========================================================================
+    function showToast(message, type = 'default') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colorClass = type === 'error'
+        ? 'bg-red-600 text-white'
+        : 'bg-ink text-white';
+
+      el.className = `${colorClass} px-3.5 py-2 rounded-xl text-[12px] font-semibold shadow-md transition-all duration-200 opacity-0 -translate-y-1 text-center max-w-[92%]`;
+      el.textContent = message;
+      container.appendChild(el);
+
+      requestAnimationFrame(() => {
+        el.classList.remove('opacity-0', '-translate-y-1');
+      });
+
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-1');
+        setTimeout(() => el.remove(), 220);
+      }, 2400);
+    }
+
+    // =========================================================================
+    // FILE INPUT & DRAG-AND-DROP UPLOAD (MULTI & APPEND)
+    // =========================================================================
+    function triggerFilePicker() {
+      if (state.isBusy) return;
+      const input = document.getElementById('fileInput');
+      input.value = '';
+      input.click();
+    }
+
+    function setupFileInput() {
+      const input = document.getElementById('fileInput');
+      input.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length > 0) {
+          await addImageFiles(files);
+        }
+      });
+    }
+
+    function setupFileDragDrop() {
+      const shell = document.getElementById('appShell');
+      const dropZone = document.getElementById('emptyDropZone');
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        shell.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (state.pages.length === 0 && dropZone) {
+            dropZone.classList.add('file-drop-active');
+          }
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evt) => {
+        shell.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (dropZone) dropZone.classList.remove('file-drop-active');
+        });
+      });
+
+      shell.addEventListener('drop', async (e) => {
+        if (state.isBusy) return;
+        const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/'));
+        if (files.length > 0) {
+          await addImageFiles(files);
+        }
+      });
+    }
+
+    async function addImageFiles(files) {
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) {
+        showToast('이미지 파일만 불러올 수 있습니다.', 'error');
+        return;
+      }
+
+      const wasEmpty = state.pages.length === 0;
+      const startIndex = state.pages.length;
+
+      for (const file of imageFiles) {
+        try {
+          const originalUrl = URL.createObjectURL(file);
+          const dims = await loadImageDimensions(originalUrl);
+          state.pages.push({
+            id: `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            name: file.name || `page_${state.pages.length + 1}.png`,
+            file,
+            originalUrl,
+            width: dims.width,
+            height: dims.height,
+            bubbles: [],
+            translatedUrl: null,
+            translatedBlob: null
+          });
+        } catch (err) {
+          console.error('이미지 로드 실패:', err);
+        }
+      }
+
+      if (wasEmpty) {
+        state.currentIndex = 0;
+      } else {
+        state.currentIndex = startIndex;
+      }
+
+      renderUI();
+      if (!document.getElementById('managerSheet').classList.contains('hidden')) {
+        renderManagerGrid();
+      }
+      showToast(`${imageFiles.length}장 추가되었습니다.`);
+    }
+
+    function loadImageDimensions(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        img.onerror = reject;
+        img.src = url;
+      });
+    }
+
+    // =========================================================================
+    // NAVIGATION & GESTURES (NORMAL VIEWER)
+    // =========================================================================
+    function goToPage(index) {
+      if (state.pages.length === 0) return;
+      const clamped = Math.max(0, Math.min(state.pages.length - 1, index));
+      if (clamped === state.currentIndex) return;
+      state.currentIndex = clamped;
+      state.isPeeking = false;
+      renderUI();
+      scrollActiveThumbIntoView();
+    }
+
+    function scrollActiveThumbIntoView() {
+      const activeThumb = document.querySelector(`[data-thumb-index="${state.currentIndex}"]`);
+      if (activeThumb) {
+        activeThumb.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    }
+
+    function setupKeyboardNavigation() {
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && state.isFullscreen) {
+          closeFullscreen();
+          return;
+        }
+        if (state.pages.length <= 1) return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+        if (e.key === 'ArrowLeft') goToPage(state.currentIndex - 1);
+        if (e.key === 'ArrowRight') goToPage(state.currentIndex + 1);
+      });
+    }
+
+    function setupViewerGestures() {
+      const holdArea = document.getElementById('holdImageArea');
+      const mainImg = document.getElementById('mainImage');
+      const peekBtn = document.getElementById('peekBtn');
+
+      let pointerId = null;
+      let startX = 0;
+      let startY = 0;
+      let downTime = 0;
+      let isSwiping = false;
+      let didPeek = false;
+      let longPressTimer = null;
+
+      const clearHoldTimer = () => {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      const stopPeek = () => {
+        if (state.isPeeking && !state.isFullscreen) {
+          state.isPeeking = false;
+          renderUI();
+        }
+      };
+
+      holdArea.addEventListener('pointerdown', (e) => {
+        if (state.isBusy || state.compareMode === 'slider') return;
+        pointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        downTime = Date.now();
+        isSwiping = false;
+        didPeek = false;
+
+        const page = getCurrentPage();
+        if (page?.translatedUrl) {
+          clearHoldTimer();
+          longPressTimer = setTimeout(() => {
+            if (!isSwiping && pointerId !== null) {
+              didPeek = true;
+              state.isPeeking = true;
+              renderUI();
+            }
+          }, 280);
+        }
+      });
+
+      holdArea.addEventListener('pointermove', (e) => {
+        if (pointerId !== e.pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (!isSwiping && Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy)) {
+          clearHoldTimer();
+          stopPeek();
+          if (state.pages.length > 1) {
+            isSwiping = true;
+            mainImg.style.transition = 'none';
+          }
+        }
+
+        if (isSwiping) {
+          const clampedDx = Math.max(-110, Math.min(110, dx * 0.45));
+          mainImg.style.transform = `translateX(${clampedDx}px)`;
+        }
+      });
+
+      const finishPointer = (e) => {
+        if (pointerId !== e.pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        const elapsed = Date.now() - downTime;
+        clearHoldTimer();
+        stopPeek();
+
+        if (isSwiping) {
+          mainImg.style.transition = 'transform 0.15s ease';
+          mainImg.style.transform = 'translateX(0px)';
+          if (dx <= -40 && state.currentIndex < state.pages.length - 1) {
+            goToPage(state.currentIndex + 1);
+          } else if (dx >= 40 && state.currentIndex > 0) {
+            goToPage(state.currentIndex - 1);
+          }
+        } else if (!didPeek && Math.hypot(dx, dy) < 10 && elapsed < 280 && state.pages.length > 1) {
+          // Single quick tap toggles floating left/right arrows in normal mode
+          state.normalArrowsVisible = !state.normalArrowsVisible;
+          renderUI();
+        }
+        pointerId = null;
+        isSwiping = false;
+      };
+
+      holdArea.addEventListener('pointerup', finishPointer);
+      holdArea.addEventListener('pointercancel', finishPointer);
+
+      // Dedicated Bottom "원본" button press-and-hold
+      const startBtnPeek = (e) => {
+        const page = getCurrentPage();
+        if (!page?.translatedUrl || state.isBusy) return;
+        if (e.cancelable) e.preventDefault();
+        if (state.compareMode === 'slider') state.compareMode = 'hold';
+        state.isPeeking = true;
+        renderUI();
+      };
+      peekBtn.addEventListener('pointerdown', startBtnPeek);
+      window.addEventListener('pointerup', stopPeek);
+      window.addEventListener('pointercancel', stopPeek);
+    }
+
+    // =========================================================================
+    // FULLSCREEN VIEWER & TAP-TO-TOGGLE CONTROLS
+    // =========================================================================
+    function openFullscreen() {
+      if (state.pages.length === 0) return;
+      state.isFullscreen = true;
+      state.fsControlsVisible = true;
+      state.isPeeking = false;
+      document.getElementById('fullscreenModal').classList.remove('hidden');
+      renderFullscreen();
+      lucide.createIcons();
+    }
+
+    function closeFullscreen() {
+      state.isFullscreen = false;
+      state.isPeeking = false;
+      document.getElementById('fullscreenModal').classList.add('hidden');
+      renderUI();
+    }
+
+    function renderFullscreen() {
+      if (!state.isFullscreen) return;
+      const page = getCurrentPage();
+      if (!page) return;
+
+      const total = state.pages.length;
+      const isTranslated = Boolean(page.translatedUrl);
+      const fsImg = document.getElementById('fsImage');
+      const fsBadge = document.getElementById('fsStatusBadge');
+      const fsPeekBtn = document.getElementById('fsPeekBtn');
+
+      document.getElementById('fsPageCount').textContent = `${state.currentIndex + 1} / ${total}`;
+
+      if (isTranslated && state.isPeeking) {
+        fsImg.src = page.originalUrl;
+        fsBadge.textContent = '원본';
+        fsBadge.classList.remove('hidden');
+      } else if (isTranslated) {
+        fsImg.src = page.translatedUrl;
+        fsBadge.textContent = '한국어';
+        fsBadge.classList.remove('hidden');
+      } else {
+        fsImg.src = page.originalUrl;
+        fsBadge.classList.add('hidden');
+      }
+
+      fsPeekBtn.classList.toggle('hidden', !isTranslated);
+
+      const showUI = state.fsControlsVisible;
+      const topBar = document.getElementById('fsTopBar');
+      const bottomBar = document.getElementById('fsBottomBar');
+      const prevBtn = document.getElementById('fsPrevBtn');
+      const nextBtn = document.getElementById('fsNextBtn');
+
+      const applyToggle = (el, visible) => {
+        el.classList.toggle('opacity-0', !visible);
+        el.classList.toggle('pointer-events-none', !visible);
+      };
+
+      applyToggle(topBar, showUI);
+      applyToggle(bottomBar, showUI);
+
+      const hasPrev = total > 1 && state.currentIndex > 0;
+      const hasNext = total > 1 && state.currentIndex < total - 1;
+      prevBtn.classList.toggle('hidden', !hasPrev);
+      nextBtn.classList.toggle('hidden', !hasNext);
+      applyToggle(prevBtn, showUI && hasPrev);
+      applyToggle(nextBtn, showUI && hasNext);
+    }
+
+    function setupFullscreenGestures() {
+      const zone = document.getElementById('fsTouchZone');
+      const fsImg = document.getElementById('fsImage');
+      const fsPeekBtn = document.getElementById('fsPeekBtn');
+
+      let pointerId = null;
+      let startX = 0;
+      let startY = 0;
+      let downTime = 0;
+      let isSwiping = false;
+      let didPeek = false;
+      let longPressTimer = null;
+
+      const clearHoldTimer = () => {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+
+      const stopFsPeek = () => {
+        if (state.isPeeking && state.isFullscreen) {
+          state.isPeeking = false;
+          renderFullscreen();
+        }
+      };
+
+      zone.addEventListener('pointerdown', (e) => {
+        if (!state.isFullscreen) return;
+        pointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        downTime = Date.now();
+        isSwiping = false;
+        didPeek = false;
+
+        const page = getCurrentPage();
+        if (page?.translatedUrl) {
+          clearHoldTimer();
+          longPressTimer = setTimeout(() => {
+            if (!isSwiping && pointerId !== null) {
+              didPeek = true;
+              state.isPeeking = true;
+              renderFullscreen();
+            }
+          }, 280);
+        }
+      });
+
+      zone.addEventListener('pointermove', (e) => {
+        if (pointerId !== e.pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (!isSwiping && Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy)) {
+          clearHoldTimer();
+          stopFsPeek();
+          if (state.pages.length > 1) {
+            isSwiping = true;
+            fsImg.style.transition = 'none';
+          }
+        }
+
+        if (isSwiping) {
+          const clampedDx = Math.max(-120, Math.min(120, dx * 0.45));
+          fsImg.style.transform = `translateX(${clampedDx}px)`;
+        }
+      });
+
+      const finishFsPointer = (e) => {
+        if (pointerId !== e.pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        const elapsed = Date.now() - downTime;
+        clearHoldTimer();
+        stopFsPeek();
+
+        if (isSwiping) {
+          fsImg.style.transition = 'transform 0.15s ease';
+          fsImg.style.transform = 'translateX(0px)';
+          if (dx <= -40 && state.currentIndex < state.pages.length - 1) {
+            goToPage(state.currentIndex + 1);
+          } else if (dx >= 40 && state.currentIndex > 0) {
+            goToPage(state.currentIndex - 1);
+          }
+        } else if (!didPeek && Math.hypot(dx, dy) < 10 && elapsed < 280) {
+          // Single quick tap toggles fullscreen controls cleanly
+          state.fsControlsVisible = !state.fsControlsVisible;
+          renderFullscreen();
+        }
+        pointerId = null;
+        isSwiping = false;
+      };
+
+      zone.addEventListener('pointerup', finishFsPointer);
+      zone.addEventListener('pointercancel', finishFsPointer);
+
+      fsPeekBtn.addEventListener('pointerdown', (e) => {
+        const page = getCurrentPage();
+        if (!page?.translatedUrl) return;
+        if (e.cancelable) e.preventDefault();
+        state.isPeeking = true;
+        renderFullscreen();
+      });
+      window.addEventListener('pointerup', stopFsPeek);
+      window.addEventListener('pointercancel', stopFsPeek);
+    }
+
+    // =========================================================================
+    // COMPARISON SLIDER
+    // =========================================================================
+    function setCompareMode(mode) {
+      state.compareMode = mode;
+      state.isPeeking = false;
+      renderUI();
+    }
+
+    function setupTouchSlider() {
+      const area = document.getElementById('sliderArea');
+      let dragging = false;
+
+      const updateSlider = (clientX) => {
+        const rect = area.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+        state.sliderPercent = pct;
+        document.getElementById('sliderBeforeClip').style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+        document.getElementById('sliderDivider').style.left = `${pct}%`;
+      };
+
+      area.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        area.setPointerCapture(e.pointerId);
+        updateSlider(e.clientX);
+      });
+
+      area.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        updateSlider(e.clientX);
+      });
+
+      const stopDrag = () => { dragging = false; };
+      area.addEventListener('pointerup', stopDrag);
+      area.addEventListener('pointercancel', stopDrag);
+    }
+
+    // =========================================================================
+    // DRAG-AND-DROP REORDERING (THUMB STRIP & PAGE MANAGER GRID)
+    // =========================================================================
+    function reorderPages(fromIndex, toIndex) {
+      if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+      if (fromIndex >= state.pages.length || toIndex >= state.pages.length) return;
+
+      const currentPageId = getCurrentPage()?.id;
+      const [moved] = state.pages.splice(fromIndex, 1);
+      state.pages.splice(toIndex, 0, moved);
+
+      if (currentPageId) {
+        const newIdx = state.pages.findIndex((p) => p.id === currentPageId);
+        if (newIdx !== -1) state.currentIndex = newIdx;
+      }
+      renderUI();
+      if (!document.getElementById('managerSheet').classList.contains('hidden')) {
+        renderManagerGrid();
+      }
+    }
+
+    function attachPointerReorder(el, index, selectorAttr, onTap) {
+      let timer = null;
+      let dragging = false;
+      let ghost = null;
+      let startX = 0;
+      let startY = 0;
+      let lastTargetIndex = index;
+      let pointerId = null;
+
+      const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (ghost) {
+          ghost.remove();
+          ghost = null;
+        }
+        document.querySelectorAll('.drop-target-active').forEach((n) => n.classList.remove('drop-target-active'));
+        el.style.opacity = '';
+        dragging = false;
+        pointerId = null;
+      };
+
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('[data-delete-btn]')) return;
+        pointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        lastTargetIndex = index;
+
+        timer = setTimeout(() => {
+          dragging = true;
+          const rect = el.getBoundingClientRect();
+          ghost = el.cloneNode(true);
+          ghost.classList.add('drag-ghost');
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.height = `${rect.height}px`;
+          ghost.style.left = `${rect.left}px`;
+          ghost.style.top = `${rect.top}px`;
+          document.body.appendChild(ghost);
+          el.style.opacity = '0.35';
+          if (navigator.vibrate) navigator.vibrate(15);
+        }, 240);
+      });
+
+      const onMove = (e) => {
+        if (pointerId !== e.pointerId) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (!dragging) {
+          if (Math.hypot(dx, dy) > 10) {
+            clearTimeout(timer);
+            timer = null;
+            pointerId = null;
+          }
+          return;
+        }
+
+        if (e.cancelable) e.preventDefault();
+        if (ghost) {
+          ghost.style.left = `${e.clientX - ghost.offsetWidth / 2}px`;
+          ghost.style.top = `${e.clientY - ghost.offsetHeight / 2}px`;
+        }
+
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        const targetCard = hit?.closest(`[${selectorAttr}]`);
+        document.querySelectorAll('.drop-target-active').forEach((n) => n.classList.remove('drop-target-active'));
+        if (targetCard) {
+          const tIdx = parseInt(targetCard.getAttribute(selectorAttr), 10);
+          if (!Number.isNaN(tIdx)) {
+            lastTargetIndex = tIdx;
+            if (tIdx !== index) targetCard.classList.add('drop-target-active');
+          }
+        }
+      };
+
+      const onEnd = (e) => {
+        if (pointerId !== e.pointerId) return;
+        const wasDragging = dragging;
+        const targetIdx = lastTargetIndex;
+        cleanup();
+
+        if (wasDragging) {
+          if (targetIdx !== index) {
+            reorderPages(index, targetIdx);
+            showToast('페이지 순서를 변경했습니다.');
+          }
+        } else if (onTap) {
+          onTap();
+        }
+      };
+
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+    }
+
+    // =========================================================================
+    // MAIN UI RENDERER
+    // =========================================================================
+    function renderUI() {
+      const total = state.pages.length;
+      const page = getCurrentPage();
+
+      // Header & Empty vs Viewer
+      document.getElementById('emptyState').classList.toggle('hidden', total > 0);
+      document.getElementById('viewerState').classList.toggle('hidden', total === 0);
+      document.getElementById('bottomActionBar').classList.toggle('hidden', total === 0);
+      document.getElementById('openManagerBtn').classList.toggle('hidden', total === 0);
+      document.getElementById('headerPageCount').classList.toggle('hidden', total === 0);
+
+      if (total === 0 || !page) {
+        if (state.isFullscreen) closeFullscreen();
+        lucide.createIcons();
+        return;
+      }
+
+      const isTranslated = Boolean(page.translatedUrl);
+      const untranslatedCount = state.pages.filter((p) => !p.translatedUrl).length;
+      const translatedCount = total - untranslatedCount;
+
+      document.getElementById('headerPageCount').textContent = `${state.currentIndex + 1} / ${total}`;
+      document.getElementById('fileNameLabel').textContent = page.name;
+
+      // Translated tools (Hold/Slider + Edit)
+      document.getElementById('translatedTools').classList.toggle('hidden', !isTranslated);
+
+      const modeHoldBtn = document.getElementById('modeHoldBtn');
+      const modeSliderBtn = document.getElementById('modeSliderBtn');
+      if (state.compareMode === 'hold') {
+        modeHoldBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors bg-white text-ink';
+        modeSliderBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors text-muted';
+      } else {
+        modeHoldBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors text-muted';
+        modeSliderBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors bg-white text-ink';
+      }
+
+      // Main Image vs Slider
+      const holdArea = document.getElementById('holdImageArea');
+      const sliderArea = document.getElementById('sliderArea');
+      const mainImage = document.getElementById('mainImage');
+      const imageBadge = document.getElementById('imageBadge');
+      const holdHintBadge = document.getElementById('holdHintBadge');
+
+      if (isTranslated && state.compareMode === 'slider') {
+        holdArea.classList.add('hidden');
+        sliderArea.classList.remove('hidden');
+        document.getElementById('sliderBeforeImg').src = page.originalUrl;
+        document.getElementById('sliderAfterImg').src = page.translatedUrl;
+        document.getElementById('sliderBeforeClip').style.clipPath = `inset(0 ${100 - state.sliderPercent}% 0 0)`;
+        document.getElementById('sliderDivider').style.left = `${state.sliderPercent}%`;
+      } else {
+        sliderArea.classList.add('hidden');
+        holdArea.classList.remove('hidden');
+
+        if (isTranslated && state.isPeeking) {
+          mainImage.src = page.originalUrl;
+          imageBadge.textContent = '원본';
+          imageBadge.className = 'absolute top-2 left-2 px-2 py-0.5 rounded-md bg-ink/85 text-white text-[11px] font-semibold pointer-events-none';
+          holdHintBadge.classList.add('hidden');
+        } else if (isTranslated) {
+          mainImage.src = page.translatedUrl;
+          imageBadge.textContent = '한국어';
+          imageBadge.className = 'absolute top-2 left-2 px-2 py-0.5 rounded-md bg-white/95 text-ink border border-line text-[11px] font-semibold pointer-events-none';
+          holdHintBadge.classList.toggle('hidden', !state.normalArrowsVisible);
+        } else {
+          mainImage.src = page.originalUrl;
+          imageBadge.classList.add('hidden');
+          holdHintBadge.classList.add('hidden');
+        }
+      }
+
+      // Prev / Next Arrows
+      const prevBtn = document.getElementById('prevPageBtn');
+      const nextBtn = document.getElementById('nextPageBtn');
+      const hasPrev = total > 1 && state.currentIndex > 0;
+      const hasNext = total > 1 && state.currentIndex < total - 1;
+      prevBtn.classList.toggle('hidden', !hasPrev || (isTranslated && state.compareMode === 'slider'));
+      nextBtn.classList.toggle('hidden', !hasNext || (isTranslated && state.compareMode === 'slider'));
+      prevBtn.classList.toggle('opacity-0', !state.normalArrowsVisible);
+      prevBtn.classList.toggle('pointer-events-none', !state.normalArrowsVisible);
+      nextBtn.classList.toggle('opacity-0', !state.normalArrowsVisible);
+      nextBtn.classList.toggle('pointer-events-none', !state.normalArrowsVisible);
+
+      // Bottom Action Bar
+      document.getElementById('barUntranslated').classList.toggle('hidden', isTranslated);
+      document.getElementById('barTranslated').classList.toggle('hidden', !isTranslated);
+
+      document.getElementById('translateAllBtnA').classList.toggle('hidden', total <= 1 || untranslatedCount === 0);
+      document.getElementById('translateAllBtnB').classList.toggle('hidden', untranslatedCount === 0);
+      document.getElementById('saveAllBtn').classList.toggle('hidden', translatedCount <= 1);
+
+      renderThumbStrip();
+      if (state.isFullscreen) renderFullscreen();
+      lucide.createIcons();
+    }
+
+    function renderThumbStrip() {
+      const strip = document.getElementById('thumbStrip');
+      strip.innerHTML = '';
+
+      state.pages.forEach((p, idx) => {
+        const isActive = idx === state.currentIndex;
+        const card = document.createElement('div');
+        card.setAttribute('data-thumb-index', idx);
+        card.className = `relative shrink-0 w-12 h-16 rounded-lg overflow-hidden bg-white border-2 transition-all cursor-pointer select-none ${
+          isActive ? 'border-ink' : 'border-line opacity-75'
+        }`;
+
+        card.innerHTML = `
+          <img src="${p.translatedUrl || p.originalUrl}" alt="${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
+          <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-white text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
+          ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white"></span>' : ''}
+        `;
+
+        attachPointerReorder(card, idx, 'data-thumb-index', () => goToPage(idx));
+        strip.appendChild(card);
+      });
+
+      // Append '+' card
+      const addCard = document.createElement('button');
+      addCard.type = 'button';
+      addCard.onclick = triggerFilePicker;
+      addCard.className = 'shrink-0 w-12 h-16 rounded-lg bg-white border border-dashed border-zinc-300 active:border-ink text-muted active:text-ink flex flex-col items-center justify-center gap-0.5 transition-colors';
+      addCard.innerHTML = `
+        <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
+        <span class="text-[10px] font-semibold">추가</span>
+      `;
+      strip.appendChild(addCard);
+    }
+
+    // =========================================================================
+    // PAGE MANAGER SHEET
+    // =========================================================================
+    function openPageManager() {
+      state.clearConfirmPending = false;
+      updateClearAllBtnUI();
+      renderManagerGrid();
+      openSheet('managerSheet');
+    }
+
+    function renderManagerGrid() {
+      const grid = document.getElementById('managerGrid');
+      grid.innerHTML = '';
+
+      state.pages.forEach((p, idx) => {
+        const isActive = idx === state.currentIndex;
+        const card = document.createElement('div');
+        card.setAttribute('data-manager-index', idx);
+        card.className = `relative aspect-[3/4] rounded-xl overflow-hidden bg-white border-2 select-none cursor-grab ${
+          isActive ? 'border-ink' : 'border-line'
+        }`;
+
+        card.innerHTML = `
+          <img src="${p.translatedUrl || p.originalUrl}" alt="페이지 ${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
+          <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-ink/80 text-white text-[10px] font-bold tabular-nums">${idx + 1}</span>
+          ${p.translatedUrl ? '<span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-white/90 text-ink text-[10px] font-semibold">번역됨</span>' : ''}
+          <button
+            type="button"
+            data-delete-btn="true"
+            onclick="deletePage(${idx})"
+            class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 active:bg-red-600 text-white flex items-center justify-center"
+            aria-label="삭제"
+          >
+            <i data-lucide="x" stroke-width="2" class="w-3.5 h-3.5"></i>
+          </button>
+        `;
+
+        attachPointerReorder(card, idx, 'data-manager-index', () => {
+          goToPage(idx);
+          closeSheet('managerSheet');
+        });
+        grid.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    function deletePage(index) {
+      const removed = state.pages.splice(index, 1)[0];
+      if (removed) {
+        URL.revokeObjectURL(removed.originalUrl);
+        if (removed.translatedUrl) URL.revokeObjectURL(removed.translatedUrl);
+      }
+      if (state.currentIndex >= state.pages.length) {
+        state.currentIndex = Math.max(0, state.pages.length - 1);
+      }
+      renderUI();
+      if (state.pages.length === 0) {
+        closeSheet('managerSheet');
+      } else {
+        renderManagerGrid();
+      }
+    }
+
+    function handleClearAllClick() {
+      if (!state.clearConfirmPending) {
+        state.clearConfirmPending = true;
+        updateClearAllBtnUI();
+        setTimeout(() => {
+          state.clearConfirmPending = false;
+          updateClearAllBtnUI();
+        }, 3000);
+        return;
+      }
+      state.pages.forEach((p) => {
+        URL.revokeObjectURL(p.originalUrl);
+        if (p.translatedUrl) URL.revokeObjectURL(p.translatedUrl);
+      });
+      state.pages = [];
+      state.currentIndex = 0;
+      state.clearConfirmPending = false;
+      updateClearAllBtnUI();
+      closeSheet('managerSheet');
+      renderUI();
+      showToast('모든 페이지를 비웠습니다.');
+    }
+
+    function updateClearAllBtnUI() {
+      const btn = document.getElementById('clearAllBtn');
+      if (!btn) return;
+      if (state.clearConfirmPending) {
+        btn.textContent = '한 번 더 누르면 삭제';
+        btn.className = 'h-8 px-2.5 rounded-lg bg-red-600 text-white text-[12px] font-semibold transition-colors';
+      } else {
+        btn.textContent = '전체 비우기';
+        btn.className = 'h-8 px-2.5 rounded-lg bg-white border border-line text-muted active:text-red-600 text-[12px] font-semibold transition-colors';
+      }
+    }
+
+    // =========================================================================
+    // TRANSLATION PIPELINE (GEMINI VISION API + CANVAS TYPESETTING)
+    // =========================================================================
+    function setProgress(visible, text = '', pct = 0) {
+      const overlay = document.getElementById('translatingOverlay');
+      overlay.classList.toggle('hidden', !visible);
+      if (visible) {
+        document.getElementById('progressStepText').textContent = text;
+        document.getElementById('progressBarFill').style.width = `${pct}%`;
+      }
+    }
+
+    async function runCurrentTranslation() {
+      const page = getCurrentPage();
+      if (!page || state.isBusy) return;
+
+      state.isBusy = true;
+      try {
+        await translateSinglePage(page, 1, 1);
+        renderUI();
+        showToast('번역이 완료되었습니다.');
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || '번역 중 오류가 발생했습니다.', 'error');
+      } finally {
+        state.isBusy = false;
+        setProgress(false);
+      }
+    }
+
+    async function runBatchTranslation() {
+      if (state.isBusy) return;
+      const targets = state.pages.filter((p) => !p.translatedUrl);
+      if (targets.length === 0) {
+        showToast('이미 모든 페이지가 번역되었습니다.');
+        return;
+      }
+
+      state.isBusy = true;
+      let done = 0;
+      try {
+        for (const page of targets) {
+          const idx = state.pages.indexOf(page);
+          if (idx !== -1) {
+            state.currentIndex = idx;
+            renderUI();
+            scrollActiveThumbIntoView();
+          }
+          await translateSinglePage(page, done + 1, targets.length);
+          done++;
+          renderUI();
+        }
+        showToast(`${done}장 번역이 완료되었습니다.`);
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || '일괄 번역 중 오류가 발생했습니다.', 'error');
+      } finally {
+        state.isBusy = false;
+        setProgress(false);
+        renderUI();
+      }
+    }
+
+    async function translateSinglePage(page, stepNum, totalSteps) {
+      const prefix = totalSteps > 1 ? `[${stepNum}/${totalSteps}] ` : '';
+      setProgress(true, `${prefix}이미지 준비 중...`, 20);
+
+      const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
+
+      setProgress(true, `${prefix}말풍선 인식 및 번역 중...`, 55);
+      const bubbles = await callGeminiVision(base64, mimeType);
+
+      page.bubbles = bubbles.map((b, i) => ({
+        id: `b_${i}`,
+        box_2d: b.box_2d,
+        original: b.original || '',
+        translated: b.translated || '',
+        shape: b.shape === 'rect' ? 'rect' : 'ellipse',
+        enabled: true
+      }));
+
+      setProgress(true, `${prefix}한국어 식자 입히는 중...`, 85);
+      await renderTranslatedCanvas(page);
+      setProgress(true, `${prefix}완료`, 100);
+    }
+
+    function compressImageForApi(url, maxSide = 1280) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          let w = img.naturalWidth;
+          let h = img.naturalHeight;
+          const scale = Math.min(1, maxSide / Math.max(w, h));
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const base64 = dataUrl.split(',')[1];
+          resolve({ base64, mimeType: 'image/jpeg' });
+        };
+        img.onerror = () => reject(new Error('이미지를 읽을 수 없습니다.'));
+        img.src = url;
+      });
+    }
+
+    async function callGeminiVision(base64Data, mimeType) {
+      const directApiKey = (state.settings.apiKey || '').trim() || ENV_API_KEY;
+
+      // 1. 기본 모드: 직접 입력한 키가 없으면 Vercel Serverless 프록시(/api/translate) 호출
+      if (!directApiKey) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (state.settings.passcode) {
+          headers['x-app-passcode'] = state.settings.passcode;
+        }
+
+        const proxyRes = await fetch('/api/translate', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            base64Data,
+            mimeType,
+            tone: state.settings.tone
+          })
+        });
+
+        if (proxyRes.status === 404) {
+          openSheet('settingsSheet');
+          throw new Error('서버 프록시가 없습니다. 설정에서 API 키를 입력하거나 Vercel에 배포해 주세요.');
+        }
+
+        const proxyData = await proxyRes.json().catch(() => ({}));
+        if (!proxyRes.ok) {
+          if (proxyRes.status === 401 || proxyData.code === 'PASSCODE_REQUIRED') {
+            openSheet('settingsSheet');
+          }
+          throw new Error(proxyData.error || `번역 서버 오류 (${proxyRes.status})`);
+        }
+
+        return Array.isArray(proxyData.bubbles) ? proxyData.bubbles : [];
+      }
+
+      // 2. 직접 연결 모드 (로컬/미리보기 또는 개인 키 직접 입력 시)
+      const toneGuide = {
+        natural: '자연스러운 한국어 만화 대사체로 캐릭터 분위기에 맞게 반말/존댓말을 자연스럽게 구분해 번역하세요.',
+        casual: '친근한 반말 위주의 만화 대사로 번역하세요.',
+        polite: '정중한 존댓말 위주의 만화 대사로 번역하세요.'
+      }[state.settings.tone] || '자연스러운 한국어 만화 대사로 번역하세요.';
+
+      const prompt = [
+        '이 만화 이미지에서 말풍선과 주요 대사 텍스트 영역을 모두 찾아 한국어로 번역해 주세요.',
+        toneGuide,
+        '중요 규칙:',
+        '1. 각 텍스트 영역의 box_2d는 [ymin, xmin, ymax, xmax] 형식의 0~1000 정규화 정수 좌표로 정확히 텍스트를 감싸도록 지정하세요.',
+        '2. 배경에 묻힌 단순 장식선이나 그림은 제외하고, 읽을 수 있는 일본어/외국어 대사와 나레이션만 포함하세요.',
+        '3. 사각형 나레이션 박스는 shape를 "rect", 일반 둥근 말풍선은 "ellipse"로 지정하세요.',
+        '4. 반드시 JSON 형식으로만 응답하세요.'
+      ].join('\n');
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(directApiKey)}`;
+
+      const payload = {
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inlineData: { mimeType, data: base64Data } }
+          ]
+        }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              bubbles: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    box_2d: {
+                      type: 'ARRAY',
+                      items: { type: 'INTEGER' }
+                    },
+                    original: { type: 'STRING' },
+                    translated: { type: 'STRING' },
+                    shape: { type: 'STRING' }
+                  },
+                  required: ['box_2d', 'translated']
+                }
+              }
+            },
+            required: ['bubbles']
+          }
+        }
+      };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const errJson = await res.json();
+          detail = errJson?.error?.message || '';
+        } catch (_) {}
+        if (res.status === 400 || res.status === 403) {
+          throw new Error('API 키가 올바르지 않거나 권한이 없습니다. 설정을 확인해 주세요.');
+        }
+        if (res.status === 429) {
+          throw new Error('요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.');
+        }
+        throw new Error(`번역 서버 오류 (${res.status})${detail ? ': ' + detail : ''}`);
+      }
+
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) {
+        throw new Error('번역 결과를 받지 못했습니다.');
+      }
+
+      const parsed = JSON.parse(rawText);
+      return Array.isArray(parsed.bubbles) ? parsed.bubbles : [];
+    }
+
+    // =========================================================================
+    // CANVAS TYPESETTING ENGINE
+    // =========================================================================
+    function renderTranslatedCanvas(page) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+
+          ctx.drawImage(img, 0, 0, w, h);
+
+          const scaleFactor = state.settings.fontScale || 1.0;
+
+          for (const bubble of page.bubbles) {
+            if (!bubble.enabled || !bubble.translated?.trim()) continue;
+            if (!Array.isArray(bubble.box_2d) || bubble.box_2d.length !== 4) continue;
+
+            const [ymin, xmin, ymax, xmax] = bubble.box_2d;
+            const x = (xmin / 1000) * w;
+            const y = (ymin / 1000) * h;
+            const bw = Math.max(24, ((xmax - xmin) / 1000) * w);
+            const bh = Math.max(24, ((ymax - ymin) / 1000) * h);
+            const cx = x + bw / 2;
+            const cy = y + bh / 2;
+
+            // 1. Clean white mask over original text
+            ctx.save();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            if (bubble.shape === 'rect') {
+              const pad = Math.min(bw, bh) * 0.04;
+              ctx.roundRect(x - pad, y - pad, bw + pad * 2, bh + pad * 2, 6);
+            } else {
+              ctx.ellipse(cx, cy, bw * 0.54, bh * 0.54, 0, 0, Math.PI * 2);
+            }
+            ctx.fill();
+            ctx.restore();
+
+            // 2. Fit Korean text inside bubble
+            drawFittedKoreanText(ctx, bubble.translated.trim(), cx, cy, bw * 0.88, bh * 0.86, scaleFactor);
+          }
+
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              reject(new Error('이미지 생성에 실패했습니다.'));
+              return;
+            }
+            if (page.translatedUrl) URL.revokeObjectURL(page.translatedUrl);
+            page.translatedBlob = blob;
+            page.translatedUrl = URL.createObjectURL(blob);
+            resolve();
+          }, 'image/png');
+        };
+        img.onerror = () => reject(new Error('원본 이미지를 불러오지 못했습니다.'));
+        img.src = page.originalUrl;
+      });
+    }
+
+    function drawFittedKoreanText(ctx, text, cx, cy, maxW, maxH, scaleFactor) {
+      const fontFamily = '"Noto Sans KR", "Pretendard", sans-serif';
+      const maxFontSize = Math.max(12, Math.min(48, Math.round(Math.min(maxW, maxH) * 0.34 * scaleFactor)));
+      const minFontSize = 10;
+
+      let chosenSize = minFontSize;
+      let chosenLines = [text];
+
+      for (let size = maxFontSize; size >= minFontSize; size -= 1) {
+        ctx.font = `700 ${size}px ${fontFamily}`;
+        const lines = wrapKoreanText(ctx, text, maxW);
+        const lineHeight = size * 1.24;
+        const totalHeight = lines.length * lineHeight;
+        const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+
+        if (totalHeight <= maxH && widest <= maxW * 1.02) {
+          chosenSize = size;
+          chosenLines = lines;
+          break;
+        }
+        chosenSize = size;
+        chosenLines = lines;
+      }
+
+      ctx.save();
+      ctx.font = `700 ${chosenSize}px ${fontFamily}`;
+      ctx.fillStyle = '#18181B';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const lineHeight = chosenSize * 1.24;
+      const startY = cy - ((chosenLines.length - 1) * lineHeight) / 2;
+
+      chosenLines.forEach((line, i) => {
+        ctx.fillText(line, cx, startY + i * lineHeight);
+      });
+      ctx.restore();
+    }
+
+    function wrapKoreanText(ctx, text, maxW) {
+      const paragraphs = text.split('\n');
+      const lines = [];
+
+      for (const para of paragraphs) {
+        const words = para.split(' ');
+        let current = '';
+
+        for (const word of words) {
+          const test = current ? `${current} ${word}` : word;
+          if (ctx.measureText(test).width <= maxW) {
+            current = test;
+          } else {
+            if (current) lines.push(current);
+            // Character-level wrap for long words without spaces
+            if (ctx.measureText(word).width > maxW) {
+              let chunk = '';
+              for (const ch of word) {
+                if (ctx.measureText(chunk + ch).width <= maxW || !chunk) {
+                  chunk += ch;
+                } else {
+                  lines.push(chunk);
+                  chunk = ch;
+                }
+              }
+              current = chunk;
+            } else {
+              current = word;
+            }
+          }
+        }
+        if (current) lines.push(current);
+      }
+
+      return lines.length > 0 ? lines : [text];
+    }
+
+    // =========================================================================
+    // BUBBLE EDIT SHEET ("대사 편집")
+    // =========================================================================
+    function openEditSheet() {
+      const page = getCurrentPage();
+      if (!page || !page.bubbles) return;
+
+      const list = document.getElementById('bubbleEditList');
+      list.innerHTML = '';
+
+      if (page.bubbles.length === 0) {
+        list.innerHTML = '<p class="text-center text-[13px] text-muted py-8">인식된 말풍선이 없습니다.</p>';
+      } else {
+        page.bubbles.forEach((b, idx) => {
+          const item = document.createElement('div');
+          item.className = 'bg-white rounded-xl border border-line p-3 space-y-2';
+          item.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-muted truncate">
+                #${idx + 1} ${escapeHtml(b.original || '원문')}
+              </span>
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink cursor-pointer shrink-0">
+                <input type="checkbox" ${b.enabled ? 'checked' : ''} onchange="toggleBubble(${idx}, this.checked)" class="accent-[#18181B] w-3.5 h-3.5" />
+                <span>표시</span>
+              </label>
+            </div>
+            <textarea
+              rows="2"
+              oninput="updateBubbleText(${idx}, this.value)"
+              class="w-full p-2 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink resize-none"
+            >${escapeHtml(b.translated)}</textarea>
+          `;
+          list.appendChild(item);
+        });
+      }
+
+      openSheet('editSheet');
+    }
+
+    let editDebounceTimer = null;
+    function updateBubbleText(index, value) {
+      const page = getCurrentPage();
+      if (!page || !page.bubbles[index]) return;
+      page.bubbles[index].translated = value;
+      clearTimeout(editDebounceTimer);
+      editDebounceTimer = setTimeout(async () => {
+        await renderTranslatedCanvas(page);
+        renderUI();
+      }, 220);
+    }
+
+    async function toggleBubble(index, enabled) {
+      const page = getCurrentPage();
+      if (!page || !page.bubbles[index]) return;
+      page.bubbles[index].enabled = enabled;
+      await renderTranslatedCanvas(page);
+      renderUI();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // SAVE / DOWNLOAD
+    // =========================================================================
+    async function saveCurrentPage() {
+      const page = getCurrentPage();
+      if (!page || !page.translatedBlob) return;
+
+      const baseName = page.name.replace(/\.[^.]+$/, '');
+      const fileName = `${baseName}_ko.png`;
+
+      try {
+        const file = new File([page.translatedBlob], fileName, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: fileName });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+
+      triggerBlobDownload(page.translatedBlob, fileName);
+      showToast('이미지를 저장했습니다.');
+    }
+
+    async function saveAllTranslated() {
+      const translatedPages = state.pages.filter((p) => p.translatedBlob);
+      if (translatedPages.length === 0) return;
+
+      for (let i = 0; i < translatedPages.length; i++) {
+        const p = translatedPages[i];
+        const baseName = p.name.replace(/\.[^.]+$/, '');
+        triggerBlobDownload(p.translatedBlob, `${String(i + 1).padStart(2, '0')}_${baseName}_ko.png`);
+        await new Promise((r) => setTimeout(r, 180));
+      }
+      showToast(`${translatedPages.length}장 저장을 시작했습니다.`);
+    }
+
+    function triggerBlobDownload(blob, fileName) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // =========================================================================
+    // SETTINGS & BOTTOM SHEETS
+    // =========================================================================
+    function openSheet(id) {
+      const sheet = document.getElementById(id);
+      if (!sheet) return;
+      sheet.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        sheet.querySelector('.sheet-backdrop')?.classList.remove('opacity-0');
+        sheet.querySelector('.sheet-panel')?.classList.remove('translate-y-full');
+      });
+      lucide.createIcons();
+    }
+
+    function closeSheet(id) {
+      const sheet = document.getElementById(id);
+      if (!sheet) return;
+      sheet.querySelector('.sheet-backdrop')?.classList.add('opacity-0');
+      sheet.querySelector('.sheet-panel')?.classList.add('translate-y-full');
+      setTimeout(() => {
+        sheet.classList.add('hidden');
+      }, 240);
+    }
+
+    function renderSettingsUI() {
+      document.getElementById('apiKeyInput').value = state.settings.apiKey;
+      document.getElementById('passcodeInput').value = state.settings.passcode;
+      document.getElementById('apiKeyDot').classList.toggle('hidden', !state.settings.apiKey && !state.settings.passcode);
+
+      const tones = {
+        natural: 'toneNatural',
+        casual: 'toneCasual',
+        polite: 'tonePolite'
+      };
+      Object.entries(tones).forEach(([key, elId]) => {
+        const btn = document.getElementById(elId);
+        const active = state.settings.tone === key;
+        btn.className = active
+          ? 'py-2 px-1.5 rounded-lg border border-ink bg-ink text-white text-[12px] font-semibold transition-colors'
+          : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
+      });
+
+      document.getElementById('fontScaleSlider').value = state.settings.fontScale;
+      document.getElementById('fontScaleLabel').textContent = `${Math.round(state.settings.fontScale * 100)}%`;
+    }
+
+    function saveApiKey() {
+      const val = document.getElementById('apiKeyInput').value.trim();
+      state.settings.apiKey = val;
+      try {
+        localStorage.setItem(STORAGE_KEYS.API_KEY, val);
+      } catch (_) {}
+      renderSettingsUI();
+      showToast(val ? 'API 키를 저장했습니다.' : '저장된 API 키를 비웠습니다.');
+    }
+
+    function savePasscode() {
+      const val = document.getElementById('passcodeInput').value.trim();
+      state.settings.passcode = val;
+      try {
+        localStorage.setItem(STORAGE_KEYS.PASSCODE, val);
+      } catch (_) {}
+      renderSettingsUI();
+      showToast(val ? '앱 비밀번호를 저장했습니다.' : '앱 비밀번호를 비웠습니다.');
+    }
+
+    function setTone(tone) {
+      state.settings.tone = tone;
+      try {
+        localStorage.setItem(STORAGE_KEYS.TONE, tone);
+      } catch (_) {}
+      renderSettingsUI();
+    }
+
+    let fontScaleTimer = null;
+    function onFontScaleChange(val) {
+      state.settings.fontScale = parseFloat(val);
+      document.getElementById('fontScaleLabel').textContent = `${Math.round(state.settings.fontScale * 100)}%`;
+      try {
+        localStorage.setItem(STORAGE_KEYS.FONT_SCALE, String(state.settings.fontScale));
+      } catch (_) {}
+
+      const page = getCurrentPage();
+      if (page && page.translatedUrl) {
+        clearTimeout(fontScaleTimer);
+        fontScaleTimer = setTimeout(async () => {
+          await renderTranslatedCanvas(page);
+          renderUI();
+        }, 180);
+      }
+    }
+  </script>
+</body>
+</html>
