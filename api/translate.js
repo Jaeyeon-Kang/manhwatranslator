@@ -1,7 +1,6 @@
 // Vercel Serverless Function: POST /api/translate
 // Env vars (Vercel > Settings > Environment Variables):
 //   GEMINI_API_KEY  (required)  Gemini API key, never sent to the browser
-//   APP_PASSCODE    (optional)  if set, requests must send header x-app-passcode
 
 //   GEMINI_MODEL    (optional)  override the model, default gemini-flash-latest
 const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
@@ -56,11 +55,6 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ error: '서버에 GEMINI_API_KEY가 설정되지 않았습니다.' });
   }
 
-  const passcode = process.env.APP_PASSCODE;
-  if (passcode && req.headers['x-app-passcode'] !== passcode) {
-    return res.status(401).json({ error: '접속 코드가 필요하거나 올바르지 않습니다.', code: 'PASSCODE_REQUIRED' });
-  }
-
   let body = req.body;
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch (_) { body = null; }
@@ -102,7 +96,7 @@ module.exports = async function handler(req, res) {
       } catch (_) {}
       console.error('Gemini error', upstream.status, MODEL, detail);
       if (upstream.status === 429) {
-        return res.status(429).json({ error: '요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.' });
+        return res.status(429).json({ error: '기본 서버의 사용량 한도를 넘었어요. 잠시 후 다시 시도하거나, 설정에서 내 API 키를 넣어 주세요.' });
       }
       if (upstream.status === 400 || upstream.status === 403) {
         return res.status(502).json({ error: `서버의 API 키가 올바르지 않거나 권한이 없습니다.${detail ? ' ' + detail : ''}` });

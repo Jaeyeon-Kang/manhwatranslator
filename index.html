@@ -502,46 +502,19 @@
 
         <div class="p-4 overflow-y-auto space-y-5 safe-bottom">
 
-          <!-- Server Passcode (Optional for Vercel Deployment) -->
-          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
-            <label class="text-[12px] font-bold text-ink block">앱 비밀번호 (Vercel 잠금용 · 선택)</label>
-            <div class="flex gap-2">
-              <input
-                id="passcodeInput"
-                type="password"
-                placeholder="Vercel에 APP_PASSCODE 설정 시 입력"
-                class="flex-1 h-10 px-3 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink"
-              />
-              <button
-                onclick="savePasscode()"
-                class="h-10 px-3.5 rounded-lg bg-ink active:bg-zinc-800 text-white text-[12px] font-semibold shrink-0"
-              >
-                저장
-              </button>
-            </div>
-            <p class="text-[11px] text-muted leading-relaxed">
-              Vercel 환경변수에 <code class="px-1 py-0.5 rounded bg-paper text-ink">GEMINI_API_KEY</code>를 넣어두면 아래 API 키는 비워두셔도 서버에서 안전하게 연결됩니다.
-            </p>
-          </div>
-
-          <!-- Personal API Key -->
-          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
+          <!-- Translation connection (API key) -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
-              <label class="text-[12px] font-bold text-ink">직접 연결용 API 키 (선택)</label>
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-[11px] font-semibold text-muted underline underline-offset-2 hover:text-ink"
-              >
-                무료 발급
-              </a>
+              <label class="text-[12px] font-bold text-ink">번역 연결</label>
+              <span id="connectionBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-paper border border-line text-ink">기본 서버</span>
             </div>
+            <p id="connectionDesc" class="text-[12px] text-ink leading-relaxed"></p>
             <div class="flex gap-2">
               <input
                 id="apiKeyInput"
                 type="password"
-                placeholder="비워두면 Vercel 서버(/api/translate) 사용"
+                autocomplete="off"
+                placeholder="내 Gemini API 키 붙여넣기 (선택)"
                 class="flex-1 h-10 px-3 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink"
               />
               <button
@@ -551,8 +524,25 @@
                 저장
               </button>
             </div>
+            <div id="modelPicker" class="hidden space-y-1.5">
+              <div class="text-[11px] font-semibold text-muted">번역 모델 (내 키 사용 시)</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="setModel('flash')" id="modelFlash" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">빠름 · Flash</button>
+                <button onclick="setModel('pro')" id="modelPro" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">고품질 · Pro</button>
+              </div>
+              <p class="text-[11px] text-muted leading-relaxed">Pro는 더 정확하지만 느리고, 무료 키는 하루 사용량이 훨씬 적어요.</p>
+            </div>
+            <button
+              id="clearApiKeyBtn"
+              onclick="clearApiKey()"
+              class="hidden w-full h-9 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold active:bg-zinc-200"
+            >
+              내 키 지우고 기본 서버로 돌아가기
+            </button>
             <p class="text-[11px] text-muted leading-relaxed">
-              입력한 키는 이 기기 브라우저에만 저장됩니다.
+              기본 서버는 함께 쓰는 무료 키라 하루 사용량에 한도가 있어요. 막히면
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="font-semibold text-ink underline underline-offset-2">Google AI Studio</a>에서 무료 키를 발급받아 넣으세요.
+              내 키는 이 기기에만 저장되고, 번역 요청은 Google로 바로 갑니다.
             </p>
           </div>
 
@@ -699,7 +689,7 @@
     const ENV_API_KEY = ""; // Runtime-injected key if available
     const STORAGE_KEYS = {
       API_KEY: 'manga_tr_api_key',
-      PASSCODE: 'manga_tr_passcode',
+      MODEL: 'manga_tr_model',
       TONE: 'manga_tr_tone',
       FONT_SCALE: 'manga_tr_font_scale'
     };
@@ -717,7 +707,7 @@
       fsControlsVisible: true,
       settings: {
         apiKey: '',
-        passcode: '',
+        model: 'flash', // 'flash' | 'pro' (own key only)
         tone: 'natural', // 'natural' | 'casual' | 'polite'
         fontScale: 1.0
       }
@@ -742,7 +732,7 @@
     function loadSettings() {
       try {
         state.settings.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
-        state.settings.passcode = localStorage.getItem(STORAGE_KEYS.PASSCODE) || '';
+        state.settings.model = localStorage.getItem(STORAGE_KEYS.MODEL) === 'pro' ? 'pro' : 'flash';
         state.settings.tone = localStorage.getItem(STORAGE_KEYS.TONE) || 'natural';
         const savedScale = parseFloat(localStorage.getItem(STORAGE_KEYS.FONT_SCALE));
         if (!Number.isNaN(savedScale) && savedScale >= 0.75 && savedScale <= 1.25) {
@@ -1718,9 +1708,6 @@
       // 1. 기본 모드: 직접 입력한 키가 없으면 Vercel Serverless 프록시(/api/translate) 호출
       if (!directApiKey) {
         const headers = { 'Content-Type': 'application/json' };
-        if (state.settings.passcode) {
-          headers['x-app-passcode'] = state.settings.passcode;
-        }
 
         const proxyRes = await fetch('/api/translate', {
           method: 'POST',
@@ -1739,7 +1726,7 @@
 
         const proxyData = await proxyRes.json().catch(() => ({}));
         if (!proxyRes.ok) {
-          if (proxyRes.status === 401 || proxyData.code === 'PASSCODE_REQUIRED') {
+          if (proxyRes.status === 429) {
             openSheet('settingsSheet');
           }
           throw new Error(proxyData.error || `번역 서버 오류 (${proxyRes.status})`);
@@ -1765,7 +1752,8 @@
         '4. 반드시 JSON 형식으로만 응답하세요.'
       ].join('\n');
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(directApiKey)}`;
+      const modelName = state.settings.model === 'pro' ? 'gemini-pro-latest' : 'gemini-flash-latest';
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(directApiKey)}`;
 
       const payload = {
         contents: [{
@@ -2111,9 +2099,25 @@
     }
 
     function renderSettingsUI() {
+      const hasKey = !!state.settings.apiKey;
       document.getElementById('apiKeyInput').value = state.settings.apiKey;
-      document.getElementById('passcodeInput').value = state.settings.passcode;
-      document.getElementById('apiKeyDot').classList.toggle('hidden', !state.settings.apiKey && !state.settings.passcode);
+      document.getElementById('apiKeyDot').classList.toggle('hidden', !hasKey);
+      document.getElementById('clearApiKeyBtn').classList.toggle('hidden', !hasKey);
+      document.getElementById('modelPicker').classList.toggle('hidden', !hasKey);
+      [['flash', 'modelFlash'], ['pro', 'modelPro']].forEach(([key, elId]) => {
+        const active = state.settings.model === key;
+        document.getElementById(elId).className = active
+          ? 'py-2 px-1.5 rounded-lg border border-ink bg-ink text-white text-[12px] font-semibold transition-colors'
+          : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
+      });
+      const badge = document.getElementById('connectionBadge');
+      badge.textContent = hasKey ? '내 API 키' : '기본 서버';
+      badge.className = hasKey
+        ? 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-ink border border-ink text-white'
+        : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-paper border border-line text-ink';
+      document.getElementById('connectionDesc').textContent = hasKey
+        ? `지금은 내 키(…${state.settings.apiKey.slice(-4)})로 번역하고 있어요.`
+        : '지금은 기본 서버로 번역하고 있어요. 아무것도 넣지 않아도 바로 쓸 수 있어요.';
 
       const tones = {
         natural: 'toneNatural',
@@ -2139,17 +2143,20 @@
         localStorage.setItem(STORAGE_KEYS.API_KEY, val);
       } catch (_) {}
       renderSettingsUI();
-      showToast(val ? 'API 키를 저장했습니다.' : '저장된 API 키를 비웠습니다.');
+      showToast(val ? '내 API 키로 번역합니다.' : '기본 서버로 번역합니다.');
     }
 
-    function savePasscode() {
-      const val = document.getElementById('passcodeInput').value.trim();
-      state.settings.passcode = val;
+    function setModel(model) {
+      state.settings.model = model === 'pro' ? 'pro' : 'flash';
       try {
-        localStorage.setItem(STORAGE_KEYS.PASSCODE, val);
+        localStorage.setItem(STORAGE_KEYS.MODEL, state.settings.model);
       } catch (_) {}
       renderSettingsUI();
-      showToast(val ? '앱 비밀번호를 저장했습니다.' : '앱 비밀번호를 비웠습니다.');
+    }
+
+    function clearApiKey() {
+      document.getElementById('apiKeyInput').value = '';
+      saveApiKey();
     }
 
     function setTone(tone) {
