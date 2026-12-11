@@ -337,6 +337,24 @@
           </div>
         </div>
 
+        <!-- Batch progress: slim bar so the page being read stays visible -->
+        <div id="batchBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-white border border-line flex items-center gap-2.5">
+          <i data-lucide="loader-2" stroke-width="1.75" class="w-4 h-4 text-ink animate-spin shrink-0"></i>
+          <div class="flex-1 min-w-0">
+            <p id="batchProgressText" class="text-[12px] font-semibold text-ink truncate">번역 중...</p>
+            <div class="mt-1 w-full h-1 bg-[#E5E4DF] rounded-full overflow-hidden">
+              <div id="batchProgressFill" class="h-full bg-ink rounded-full transition-all duration-300" style="width: 0%;"></div>
+            </div>
+          </div>
+          <button
+            onclick="requestStop()"
+            class="h-8 px-2.5 rounded-lg bg-paper border border-line active:bg-zinc-200 text-ink text-[12px] font-semibold flex items-center gap-1 shrink-0"
+          >
+            <i data-lucide="pause" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+            <span>일시정지</span>
+          </button>
+        </div>
+
         <!-- ==================== 3. HORIZONTAL THUMBNAIL STRIP (Drag-to-Reorder + Append) ==================== -->
         <div class="shrink-0 px-3 pt-1.5 pb-1.5">
           <div id="thumbStrip" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
@@ -726,6 +744,7 @@
       stopRequested: false, // user pressed 일시정지 during a translation run
       activeAbort: null, // AbortController of the in-flight request
       batchPaused: false, // a batch stopped early and can be resumed
+      batchPage: null, // page the batch is translating now; the viewer stays where the user is
       minGapMs: 0, // spacing between requests; grows after rate-limit (429) errors
       lastRequestAt: 0,
       settings: {
@@ -1213,6 +1232,12 @@
       renderUI();
     }
 
+    // '번역 중...' / '번역 대기' for a page the running batch has not finished yet.
+    function batchStatusLabel(page) {
+      if (!state.batchPage || page.translatedUrl || page.failed) return '';
+      return page === state.batchPage ? '번역 중...' : '번역 대기';
+    }
+
     function renderFullscreen() {
       if (!state.isFullscreen) return;
       const page = getCurrentPage();
@@ -1240,7 +1265,9 @@
         fsBadge.classList.remove('hidden');
       } else {
         fsImg.src = page.originalUrl;
-        fsBadge.classList.add('hidden');
+        const pending = batchStatusLabel(page);
+        fsBadge.textContent = pending;
+        fsBadge.classList.toggle('hidden', !pending);
       }
 
       fsPeekBtn.classList.toggle('hidden', !isTranslated);
@@ -1755,7 +1782,10 @@
           holdHintBadge.classList.toggle('hidden', !state.normalArrowsVisible);
         } else {
           mainImage.src = page.originalUrl;
-          imageBadge.classList.add('hidden');
+          const pending = batchStatusLabel(page);
+          imageBadge.textContent = pending;
+          imageBadge.className = 'absolute top-2 left-2 px-2 py-0.5 rounded-md bg-white/95 text-muted border border-line text-[11px] font-semibold pointer-events-none';
+          imageBadge.classList.toggle('hidden', !pending);
           holdHintBadge.classList.add('hidden');
         }
       }
@@ -1805,6 +1835,7 @@
           <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-white text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
           ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white"></span>' : ''}
           ${!p.translatedUrl && p.failed ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500 ring-1 ring-white"></span>' : ''}
+          ${p === state.batchPage ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-1 ring-white animate-pulse"></span>' : ''}
         `;
 
         attachPointerReorder(card, idx, 'data-thumb-index', () => goToPage(idx));
@@ -1927,6 +1958,15 @@
     // =========================================================================
     function setProgress(visible, text = '', pct = 0) {
       const overlay = document.getElementById('translatingOverlay');
+      const bar = document.getElementById('batchBar');
+      if (visible && state.batchPage) {
+        overlay.classList.add('hidden');
+        bar.classList.remove('hidden');
+        document.getElementById('batchProgressText').textContent = text;
+        document.getElementById('batchProgressFill').style.width = `${pct}%`;
+        return;
+      }
+      bar.classList.add('hidden');
       overlay.classList.toggle('hidden', !visible);
       if (visible) {
         document.getElementById('progressStepText').textContent = text;
@@ -1952,6 +1992,7 @@
       state.isBusy = false;
       state.stopRequested = false;
       state.activeAbort = null;
+      state.batchPage = null;
       releaseWakeLock();
       setProgress(false);
       renderUI();
@@ -1961,14 +2002,20 @@
     function requestStop() {
       if (!state.isBusy || state.stopRequested) return;
       state.stopRequested = true;
-      logEvent('info', 'stop_requested', { page: state.currentIndex + 1 });
+      const pageNo = state.batchPage ? state.pages.indexOf(state.batchPage) + 1 : state.currentIndex + 1;
+      logEvent('info', 'stop_requested', { page: pageNo });
       try { state.activeAbort?.abort(); } catch (_) {}
       document.getElementById('progressStepText').textContent = '멈추는 중...';
+      document.getElementById('batchProgressText').textContent = '멈추는 중...';
     }
 
     async function runCurrentTranslation() {
       const page = getCurrentPage();
-      if (!page || state.isBusy) return;
+      if (!page) return;
+      if (state.isBusy) {
+        if (state.batchPage) showToast('전체 번역이 진행 중이에요. 이 페이지도 순서대로 번역돼요.');
+        return;
+      }
 
       beginRun();
       logEvent('info', 'single_start', { page: state.currentIndex + 1, name: page.name });
@@ -2023,9 +2070,8 @@
         for (const page of targets) {
           const idx = state.pages.indexOf(page);
           if (idx === -1) continue;
-          state.currentIndex = idx;
+          state.batchPage = page; // don't move the viewer: the user keeps reading where they are
           renderUI();
-          scrollActiveThumbIntoView();
           try {
             await translateSinglePage(page, done + skipped + 1, targets.length);
             page.failed = null;
