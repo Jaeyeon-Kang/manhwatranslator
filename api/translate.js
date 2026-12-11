@@ -3,7 +3,8 @@
 //   GEMINI_API_KEY  (required)  Gemini API key, never sent to the browser
 //   APP_PASSCODE    (optional)  if set, requests must send header x-app-passcode
 
-const MODEL = 'gemini-2.5-flash';
+//   GEMINI_MODEL    (optional)  override the model, default gemini-flash-latest
+const MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
 const TONE_GUIDE = {
@@ -94,13 +95,19 @@ module.exports = async function handler(req, res) {
     );
 
     if (!upstream.ok) {
+      let detail = '';
+      try {
+        const errJson = await upstream.json();
+        detail = String(errJson?.error?.message || '').slice(0, 300);
+      } catch (_) {}
+      console.error('Gemini error', upstream.status, MODEL, detail);
       if (upstream.status === 429) {
         return res.status(429).json({ error: '요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.' });
       }
       if (upstream.status === 400 || upstream.status === 403) {
-        return res.status(502).json({ error: '서버의 API 키가 올바르지 않거나 권한이 없습니다.' });
+        return res.status(502).json({ error: `서버의 API 키가 올바르지 않거나 권한이 없습니다.${detail ? ' ' + detail : ''}` });
       }
-      return res.status(502).json({ error: `번역 서버 오류 (${upstream.status})` });
+      return res.status(502).json({ error: `번역 서버 오류 (${upstream.status}, ${MODEL})${detail ? ': ' + detail : ''}` });
     }
 
     const data = await upstream.json();
