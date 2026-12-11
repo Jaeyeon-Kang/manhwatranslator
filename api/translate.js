@@ -95,24 +95,32 @@ module.exports = async function handler(req, res) {
         detail = String(errJson?.error?.message || '').slice(0, 300);
       } catch (_) {}
       console.error('Gemini error', upstream.status, MODEL, detail);
-      if (upstream.status === 429) {
-        return res.status(429).json({ error: '기본 서버의 사용량 한도를 넘었어요. 잠시 후 다시 시도하거나, 설정에서 내 API 키를 넣어 주세요.' });
-      }
-      if (upstream.status === 400 || upstream.status === 403) {
-        return res.status(502).json({ error: `서버의 API 키가 올바르지 않거나 권한이 없습니다.${detail ? ' ' + detail : ''}` });
-      }
-      return res.status(502).json({ error: `번역 서버 오류 (${upstream.status}, ${MODEL})${detail ? ': ' + detail : ''}` });
+      // 502 = the problem is upstream; upstreamStatus tells the app which one.
+      return res.status(502).json({
+        error: `Gemini 오류 (${upstream.status})`,
+        code: 'UPSTREAM',
+        upstreamStatus: upstream.status,
+        detail
+      });
     }
 
-    const data = await upstream.json();
+    const data = await upstream.json().catch(() => null);
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText) {
-      return res.status(502).json({ error: '번역 결과를 받지 못했습니다.' });
+      const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || '';
+      const blocked = ['SAFETY', 'PROHIBITED_CONTENT', 'OTHER'].includes(reason);
+      return res.status(502).json({ error: '번역 결과가 비어 있습니다.', code: blocked ? 'BLOCKED' : 'EMPTY', detail: reason });
     }
 
-    const parsed = JSON.parse(rawText);
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (_) {
+      return res.status(502).json({ error: '번역 결과를 읽지 못했습니다.', code: 'PARSE' });
+    }
     return res.status(200).json({ bubbles: Array.isArray(parsed.bubbles) ? parsed.bubbles : [] });
   } catch (err) {
-    return res.status(500).json({ error: '번역 처리 중 오류가 발생했습니다.' });
+    console.error('Proxy error', err);
+    return res.status(502).json({ error: 'Gemini 서버에 연결하지 못했습니다.', code: 'UPSTREAM', upstreamStatus: 503 });
   }
 };

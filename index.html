@@ -546,22 +546,6 @@
             </p>
           </div>
 
-          <!-- Tone Selector -->
-          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
-            <label class="text-[12px] font-bold text-ink block">번역 말투</label>
-            <div class="grid grid-cols-3 gap-1.5">
-              <button onclick="setTone('natural')" id="toneNatural" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">
-                만화체
-              </button>
-              <button onclick="setTone('casual')" id="toneCasual" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">
-                반말 위주
-              </button>
-              <button onclick="setTone('polite')" id="tonePolite" class="py-2 px-1.5 rounded-lg border text-[12px] font-semibold transition-colors">
-                존댓말 위주
-              </button>
-            </div>
-          </div>
-
           <!-- Font Size Slider -->
           <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
             <div class="flex items-center justify-between">
@@ -733,7 +717,7 @@
       try {
         state.settings.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
         state.settings.model = localStorage.getItem(STORAGE_KEYS.MODEL) === 'pro' ? 'pro' : 'flash';
-        state.settings.tone = localStorage.getItem(STORAGE_KEYS.TONE) || 'natural';
+        state.settings.tone = 'natural'; // tone picker removed: always natural manga style
         const savedScale = parseFloat(localStorage.getItem(STORAGE_KEYS.FONT_SCALE));
         if (!Number.isNaN(savedScale) && savedScale >= 0.75 && savedScale <= 1.25) {
           state.settings.fontScale = savedScale;
@@ -1660,8 +1644,7 @@
 
       const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
 
-      setProgress(true, `${prefix}말풍선 인식 및 번역 중...`, 55);
-      const bubbles = await callGeminiVision(base64, mimeType);
+      const bubbles = await translateWithRetry(base64, mimeType, prefix);
 
       page.bubbles = bubbles.map((b, i) => ({
         id: `b_${i}`,
@@ -1702,16 +1685,103 @@
       });
     }
 
+    // ---------- Error handling & retry ----------
+    class TranslateError extends Error {
+      constructor(code, message, retryable = false) {
+        super(message);
+        this.code = code;
+        this.retryable = retryable;
+      }
+    }
+
+    const REQUEST_TIMEOUT_MS = 70000;
+    const RETRY_DELAYS_S = [3, 8]; // waits before the 2nd and 3rd attempt
+
+    // Turn an HTTP status (+ optional detail text) into a friendly error.
+    function describeError(status, detail, usingOwnKey) {
+      const d = String(detail || '');
+      const keyHint = usingOwnKey ? '설정에서 내 API 키를 확인해 주세요.' : '잠시 후 다시 시도해 주세요.';
+      if (/api key|API_KEY|permission|PERMISSION_DENIED/i.test(d) && status !== 429) {
+        return new TranslateError('KEY', usingOwnKey
+          ? 'API 키가 올바르지 않거나 권한이 없어요. 설정에서 내 키를 다시 확인해 주세요.'
+          : '기본 서버의 키에 문제가 있어요. 설정에서 내 API 키를 넣으면 바로 쓸 수 있어요.');
+      }
+      switch (status) {
+        case 400: return new TranslateError(400, '이미지를 처리하지 못했어요. 다른 이미지로 시도해 주세요.');
+        case 401:
+        case 403: return new TranslateError(status, `API 키 인증에 실패했어요. ${keyHint}`);
+        case 404: return new TranslateError(404, '번역 모델을 찾지 못했어요. 모델이 바뀌었을 수 있어요. 앱 관리자에게 알려 주세요.');
+        case 413: return new TranslateError(413, '이미지가 너무 커요. 더 작은 이미지로 시도해 주세요.');
+        case 429: return new TranslateError(429, usingOwnKey
+          ? '내 API 키의 사용량 한도를 넘었어요. 1분쯤 뒤 다시 시도하거나, Pro 대신 Flash 모델을 써 보세요.'
+          : '기본 서버의 사용량 한도를 넘었어요. 잠시 후 다시 시도하거나, 설정에서 내 API 키를 넣어 주세요.', true);
+        case 500: return new TranslateError(500, 'Google 번역 서버에 일시적인 문제가 생겼어요. 잠시 후 다시 시도해 주세요.', true);
+        case 502: return new TranslateError(502, '번역 서버와 연결이 잠시 끊겼어요. 잠시 후 다시 시도해 주세요.', true);
+        case 503: return new TranslateError(503, 'Google 번역 서버가 지금 붐벼요. 잠시 후 다시 시도해 주세요.', true);
+        case 504: return new TranslateError(504, '번역 응답이 너무 오래 걸렸어요. 잠시 후 다시 시도해 주세요.', true);
+        default:  return new TranslateError(status || 'UNKNOWN', `알 수 없는 오류가 발생했어요.${d ? ' (' + d.slice(0, 120) + ')' : ''}`, status >= 500);
+      }
+    }
+
+    async function fetchWithTimeout(url, options) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        return await fetch(url, { ...options, signal: ctrl.signal });
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          throw new TranslateError('TIMEOUT', '응답이 너무 오래 걸려요. 잠시 후 다시 시도해 주세요.', true);
+        }
+        throw new TranslateError('NETWORK', '인터넷 연결이 불안정해요. 연결을 확인하고 다시 시도해 주세요.', true);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function sleep(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    // Runs the translation, retrying temporary failures while telling the user what is happening.
+    async function translateWithRetry(base64Data, mimeType, prefix = '') {
+      const maxAttempts = RETRY_DELAYS_S.length + 1;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const tryLabel = attempt > 1 ? ` (재시도 ${attempt - 1}/${maxAttempts - 1})` : '';
+        setProgress(true, `${prefix}말풍선 인식 및 번역 중...${tryLabel}`, 55);
+
+        // Long requests: reassure the user instead of looking frozen.
+        const slowTimer = setTimeout(() => {
+          setProgress(true, `${prefix}조금 오래 걸리고 있어요. 잠시만 기다려 주세요...${tryLabel}`, 65);
+        }, 12000);
+
+        try {
+          return await callGeminiVision(base64Data, mimeType);
+        } catch (err) {
+          const e = err instanceof TranslateError
+            ? err
+            : new TranslateError('UNKNOWN', err.message || '번역 중 오류가 발생했어요.');
+          if (!e.retryable || attempt === maxAttempts) {
+            throw new Error(`[${e.code}] ${e.message}`);
+          }
+          const wait = RETRY_DELAYS_S[attempt - 1];
+          for (let left = wait; left > 0; left--) {
+            setProgress(true, `${prefix}서버가 바빠요. ${left}초 뒤 자동으로 다시 시도할게요 (${attempt}/${maxAttempts - 1})`, 55);
+            await sleep(1000);
+          }
+        } finally {
+          clearTimeout(slowTimer);
+        }
+      }
+    }
+
     async function callGeminiVision(base64Data, mimeType) {
       const directApiKey = (state.settings.apiKey || '').trim() || ENV_API_KEY;
 
       // 1. 기본 모드: 직접 입력한 키가 없으면 Vercel Serverless 프록시(/api/translate) 호출
       if (!directApiKey) {
-        const headers = { 'Content-Type': 'application/json' };
-
-        const proxyRes = await fetch('/api/translate', {
+        const proxyRes = await fetchWithTimeout('/api/translate', {
           method: 'POST',
-          headers,
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             base64Data,
             mimeType,
@@ -1719,23 +1789,27 @@
           })
         });
 
-        if (proxyRes.status === 404) {
-          openSheet('settingsSheet');
-          throw new Error('서버 프록시가 없습니다. 설정에서 API 키를 입력하거나 Vercel에 배포해 주세요.');
-        }
-
         const proxyData = await proxyRes.json().catch(() => ({}));
         if (!proxyRes.ok) {
-          if (proxyRes.status === 429) {
+          if (proxyRes.status === 404 && !proxyData.upstreamStatus) {
             openSheet('settingsSheet');
+            throw new TranslateError(404, '번역 서버가 없어요. 설정에서 내 API 키를 넣으면 바로 쓸 수 있어요.');
           }
-          throw new Error(proxyData.error || `번역 서버 오류 (${proxyRes.status})`);
+          if (proxyData.code === 'BLOCKED') {
+            throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.');
+          }
+          if (proxyData.code === 'EMPTY' || proxyData.code === 'PARSE') {
+            throw new TranslateError(proxyData.code, '번역 결과를 제대로 받지 못했어요. 다시 시도해 주세요.', true);
+          }
+          const err = describeError(proxyData.upstreamStatus || proxyRes.status, proxyData.detail, false);
+          if (err.code === 429 || err.code === 'KEY') openSheet('settingsSheet');
+          throw err;
         }
 
         return Array.isArray(proxyData.bubbles) ? proxyData.bubbles : [];
       }
 
-      // 2. 직접 연결 모드 (로컬/미리보기 또는 개인 키 직접 입력 시)
+      // 2. 직접 연결 모드 (개인 키 직접 입력 시)
       const toneGuide = {
         natural: '자연스러운 한국어 만화 대사체로 캐릭터 분위기에 맞게 반말/존댓말을 자연스럽게 구분해 번역하세요.',
         casual: '친근한 반말 위주의 만화 대사로 번역하세요.',
@@ -1753,7 +1827,7 @@
       ].join('\n');
 
       const modelName = state.settings.model === 'pro' ? 'gemini-pro-latest' : 'gemini-flash-latest';
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(directApiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
 
       const payload = {
         contents: [{
@@ -1789,9 +1863,9 @@
         }
       };
 
-      const res = await fetch(endpoint, {
+      const res = await fetchWithTimeout(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': directApiKey },
         body: JSON.stringify(payload)
       });
 
@@ -1801,23 +1875,25 @@
           const errJson = await res.json();
           detail = errJson?.error?.message || '';
         } catch (_) {}
-        if (res.status === 400 || res.status === 403) {
-          throw new Error('API 키가 올바르지 않거나 권한이 없습니다. 설정을 확인해 주세요.');
-        }
-        if (res.status === 429) {
-          throw new Error('요청 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.');
-        }
-        throw new Error(`번역 서버 오류 (${res.status})${detail ? ': ' + detail : ''}`);
+        throw describeError(res.status, detail, true);
       }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) {
-        throw new Error('번역 결과를 받지 못했습니다.');
+        const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason;
+        if (reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT' || reason === 'OTHER') {
+          throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.');
+        }
+        throw new TranslateError('EMPTY', '번역 결과가 비어 있어요. 다시 시도해 주세요.', true);
       }
 
-      const parsed = JSON.parse(rawText);
-      return Array.isArray(parsed.bubbles) ? parsed.bubbles : [];
+      try {
+        const parsed = JSON.parse(rawText);
+        return Array.isArray(parsed.bubbles) ? parsed.bubbles : [];
+      } catch (_) {
+        throw new TranslateError('PARSE', '번역 결과를 읽지 못했어요. 다시 시도해 주세요.', true);
+      }
     }
 
     // =========================================================================
@@ -2119,19 +2195,6 @@
         ? `지금은 내 키(…${state.settings.apiKey.slice(-4)})로 번역하고 있어요.`
         : '지금은 기본 서버로 번역하고 있어요. 아무것도 넣지 않아도 바로 쓸 수 있어요.';
 
-      const tones = {
-        natural: 'toneNatural',
-        casual: 'toneCasual',
-        polite: 'tonePolite'
-      };
-      Object.entries(tones).forEach(([key, elId]) => {
-        const btn = document.getElementById(elId);
-        const active = state.settings.tone === key;
-        btn.className = active
-          ? 'py-2 px-1.5 rounded-lg border border-ink bg-ink text-white text-[12px] font-semibold transition-colors'
-          : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
-      });
-
       document.getElementById('fontScaleSlider').value = state.settings.fontScale;
       document.getElementById('fontScaleLabel').textContent = `${Math.round(state.settings.fontScale * 100)}%`;
     }
@@ -2157,14 +2220,6 @@
     function clearApiKey() {
       document.getElementById('apiKeyInput').value = '';
       saveApiKey();
-    }
-
-    function setTone(tone) {
-      state.settings.tone = tone;
-      try {
-        localStorage.setItem(STORAGE_KEYS.TONE, tone);
-      } catch (_) {}
-      renderSettingsUI();
     }
 
     let fontScaleTimer = null;
