@@ -44,7 +44,37 @@ const RESPONSE_SCHEMA = {
   required: ['bubbles']
 };
 
+// Pull the useful bits out of a Gemini error body: status text, how long Google
+// asks us to wait (RetryInfo.retryDelay), and which quota was hit (per-minute vs per-day).
+function parseGeminiError(errJson) {
+  const err = errJson?.error || {};
+  const details = Array.isArray(err.details) ? err.details : [];
+  let retryAfterSec = null;
+  let quotaId = '';
+  for (const d of details) {
+    const type = String(d?.['@type'] || '');
+    if (type.endsWith('RetryInfo') && d.retryDelay) {
+      const n = parseFloat(String(d.retryDelay));
+      if (!Number.isNaN(n)) retryAfterSec = Math.ceil(n);
+    }
+    if (type.endsWith('QuotaFailure') && Array.isArray(d.violations)) {
+      quotaId = d.violations.map((v) => v?.quotaId || v?.quotaMetric || '').filter(Boolean).join(',');
+    }
+  }
+  return {
+    detail: String(err.message || '').slice(0, 300),
+    upstreamStatusText: String(err.status || ''),
+    retryAfterSec,
+    quotaId: quotaId.slice(0, 200),
+    daily: /PerDay/i.test(quotaId)
+  };
+}
+
+const UPSTREAM_TIMEOUT_MS = 55000; // stay under vercel.json maxDuration (60s) so we can answer with JSON
+
 module.exports = async function handler(req, res) {
+  const started = Date.now();
+  const reqId = String(req.headers['x-client-req-id'] || '').slice(0, 40);
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'POST만 지원합니다.' });
@@ -52,7 +82,7 @@ module.exports = async function handler(req, res) {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: '서버에 GEMINI_API_KEY가 설정되지 않았습니다.' });
+    return res.status(500).json({ error: '서버에 GEMINI_API_KEY가 설정되지 않았습니다.', code: 'NO_SERVER_KEY' });
   }
 
   let body = req.body;
@@ -78,29 +108,35 @@ module.exports = async function handler(req, res) {
     }
   };
 
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
   try {
     const upstream = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
       }
     );
 
     if (!upstream.ok) {
-      let detail = '';
-      try {
-        const errJson = await upstream.json();
-        detail = String(errJson?.error?.message || '').slice(0, 300);
-      } catch (_) {}
-      console.error('Gemini error', upstream.status, MODEL, detail);
+      const errJson = await upstream.json().catch(() => null);
+      const info = parseGeminiError(errJson);
+      if (info.retryAfterSec == null) {
+        const ra = parseInt(upstream.headers.get('retry-after') || '', 10);
+        if (!Number.isNaN(ra)) info.retryAfterSec = ra;
+      }
+      console.error('Gemini error', JSON.stringify({ reqId, status: upstream.status, model: MODEL, ...info, elapsedMs: Date.now() - started }));
       // 502 = the problem is upstream; upstreamStatus tells the app which one.
       return res.status(502).json({
         error: `Gemini 오류 (${upstream.status})`,
         code: 'UPSTREAM',
         upstreamStatus: upstream.status,
-        detail
+        model: MODEL,
+        elapsedMs: Date.now() - started,
+        ...info
       });
     }
 
@@ -109,18 +145,30 @@ module.exports = async function handler(req, res) {
     if (!rawText) {
       const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || '';
       const blocked = ['SAFETY', 'PROHIBITED_CONTENT', 'OTHER'].includes(reason);
-      return res.status(502).json({ error: '번역 결과가 비어 있습니다.', code: blocked ? 'BLOCKED' : 'EMPTY', detail: reason });
+      console.error('Gemini empty', JSON.stringify({ reqId, reason, elapsedMs: Date.now() - started }));
+      return res.status(502).json({ error: '번역 결과가 비어 있습니다.', code: blocked ? 'BLOCKED' : 'EMPTY', detail: reason, elapsedMs: Date.now() - started });
     }
 
     let parsed;
     try {
       parsed = JSON.parse(rawText);
     } catch (_) {
-      return res.status(502).json({ error: '번역 결과를 읽지 못했습니다.', code: 'PARSE' });
+      console.error('Gemini parse', JSON.stringify({ reqId, sample: rawText.slice(0, 200) }));
+      return res.status(502).json({ error: '번역 결과를 읽지 못했습니다.', code: 'PARSE', elapsedMs: Date.now() - started });
     }
-    return res.status(200).json({ bubbles: Array.isArray(parsed.bubbles) ? parsed.bubbles : [] });
+    return res.status(200).json({
+      bubbles: Array.isArray(parsed.bubbles) ? parsed.bubbles : [],
+      model: MODEL,
+      elapsedMs: Date.now() - started
+    });
   } catch (err) {
-    console.error('Proxy error', err);
-    return res.status(502).json({ error: 'Gemini 서버에 연결하지 못했습니다.', code: 'UPSTREAM', upstreamStatus: 503 });
+    const timedOut = err?.name === 'AbortError';
+    console.error('Proxy error', JSON.stringify({ reqId, timedOut, message: String(err?.message || err), elapsedMs: Date.now() - started }));
+    if (timedOut) {
+      return res.status(502).json({ error: 'Gemini 응답이 너무 오래 걸렸습니다.', code: 'TIMEOUT', upstreamStatus: 504, model: MODEL, elapsedMs: Date.now() - started });
+    }
+    return res.status(502).json({ error: 'Gemini 서버에 연결하지 못했습니다.', code: 'FETCH_FAILED', upstreamStatus: 503, detail: String(err?.message || '').slice(0, 200), elapsedMs: Date.now() - started });
+  } finally {
+    clearTimeout(timer);
   }
 };

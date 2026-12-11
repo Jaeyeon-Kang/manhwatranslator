@@ -323,6 +323,14 @@
                 <div class="w-full h-1.5 bg-[#E5E4DF] rounded-full overflow-hidden">
                   <div id="progressBarFill" class="h-full bg-ink rounded-full transition-all duration-300" style="width: 25%;"></div>
                 </div>
+                <button
+                  id="stopBtn"
+                  onclick="requestStop()"
+                  class="w-full h-9 rounded-lg bg-white border border-line active:bg-zinc-100 text-ink text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <i data-lucide="pause" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+                  <span>일시정지</span>
+                </button>
               </div>
             </div>
 
@@ -350,7 +358,7 @@
           class="hidden min-h-[48px] px-3.5 rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[13px] font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
         >
           <i data-lucide="layers" stroke-width="1.75" class="w-4 h-4"></i>
-          <span>전체 번역</span>
+          <span id="translateAllLabelA">전체 번역</span>
         </button>
 
         <button
@@ -379,7 +387,7 @@
           class="hidden min-h-[48px] px-3 rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[13px] font-semibold flex items-center justify-center gap-1 shrink-0 transition-colors"
         >
           <i data-lucide="layers" stroke-width="1.75" class="w-4 h-4"></i>
-          <span>남은 번역</span>
+          <span id="translateAllLabelB">남은 번역</span>
         </button>
 
         <button
@@ -564,6 +572,31 @@
             />
           </div>
 
+          <!-- Diagnostic log -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
+            <p class="text-[12px] font-bold text-ink">문제 기록</p>
+            <p class="text-[11px] text-muted leading-relaxed">
+              오류가 나면 아래 버튼으로 기록을 복사해서 Claude 같은 AI에게 붙여넣고 "해결해 줘"라고 하세요.
+              API 키나 이미지는 기록되지 않아요.
+            </p>
+            <p id="logSummary" class="text-[11px] font-semibold text-ink"></p>
+            <div class="flex gap-2">
+              <button
+                onclick="copyLogForAI()"
+                class="flex-1 h-9 rounded-lg bg-ink active:bg-zinc-800 text-white text-[12px] font-semibold flex items-center justify-center gap-1.5"
+              >
+                <i data-lucide="clipboard-copy" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+                <span>AI용으로 복사</span>
+              </button>
+              <button
+                onclick="clearLog()"
+                class="h-9 px-3 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold active:bg-zinc-200"
+              >
+                지우기
+              </button>
+            </div>
+          </div>
+
           <!-- Add to Home Screen Guide -->
           <div class="bg-white rounded-xl border border-line p-3.5 space-y-1.5">
             <p class="text-[12px] font-bold text-ink">개인 앱으로 쓰기</p>
@@ -590,6 +623,7 @@
       <!-- Full-bleed Image Touch Zone -->
       <div
         id="fsTouchZone"
+        style="touch-action: none;"
         class="viewer-touch-zone absolute inset-0 flex items-center justify-center overflow-hidden"
         oncontextmenu="return false;"
       >
@@ -597,7 +631,7 @@
           id="fsImage"
           src=""
           alt="전체화면 페이지"
-          class="w-full h-full object-contain transition-transform duration-150"
+          class="w-full h-full object-contain will-change-transform"
         />
       </div>
 
@@ -658,7 +692,7 @@
           <span>원본 보기 (길게 누르기)</span>
         </button>
         <p class="text-[11px] text-white/65 font-medium">
-          화면을 한 번 탭하면 버튼 숨김 · 좌우 스와이프로 이동
+          탭: 버튼 숨김 · 스와이프: 이동 · 두 손가락/두 번 탭: 확대
         </p>
       </div>
     </div>
@@ -689,6 +723,11 @@
       normalArrowsVisible: true,
       isFullscreen: false,
       fsControlsVisible: true,
+      stopRequested: false, // user pressed 일시정지 during a translation run
+      activeAbort: null, // AbortController of the in-flight request
+      batchPaused: false, // a batch stopped early and can be resumed
+      minGapMs: 0, // spacing between requests; grows after rate-limit (429) errors
+      lastRequestAt: 0,
       settings: {
         apiKey: '',
         model: 'flash', // 'flash' | 'pro' (own key only)
@@ -698,10 +737,124 @@
     };
 
     // =========================================================================
+    // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
+    // =========================================================================
+    const APP_VERSION = '2026-12-12';
+    const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
+    const LOG_KEY = 'manga_tr_log_v1';
+    const LOG_MAX = 300;
+
+    function readLog() {
+      try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); } catch (_) { return []; }
+    }
+
+    function logEvent(level, event, data = {}) {
+      const entry = { t: new Date().toISOString(), level, event, ...data };
+      try {
+        const arr = readLog();
+        arr.push(entry);
+        while (arr.length > LOG_MAX) arr.shift();
+        localStorage.setItem(LOG_KEY, JSON.stringify(arr));
+      } catch (_) {}
+      (level === 'error' ? console.error : console.log)('[log]', event, data);
+    }
+
+    function buildLogReport() {
+      const entries = readLog();
+      const usingOwnKey = Boolean((state.settings.apiKey || '').trim());
+      const lines = [
+        '# 말풍선 번역기 오류 기록',
+        '아래 기록을 보고 문제 원인을 찾아 코드를 고쳐 주세요.',
+        '',
+        `- 저장소: ${REPO_URL} (index.html = 앱 전체, api/translate.js = Vercel 서버 프록시)`,
+        `- 앱 버전: ${APP_VERSION}`,
+        `- 기기/브라우저: ${navigator.userAgent}`,
+        `- 홈 화면 앱으로 실행: ${window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches}`,
+        `- 번역 연결: ${usingOwnKey ? `내 API 키 (${state.settings.model})` : '기본 서버 (/api/translate)'}`,
+        `- 현재 페이지 수: ${state.pages.length}, 번역됨: ${state.pages.filter((p) => p.translatedUrl).length}`,
+        `- 복사 시각: ${new Date().toISOString()}`,
+        '',
+        `## 기록 (오래된 순, ${entries.length}개, 한 줄에 하나씩 JSON)`,
+        '```',
+        ...entries.map((e) => JSON.stringify(e)),
+        '```'
+      ];
+      return lines.join('\n');
+    }
+
+    async function copyLogForAI() {
+      const text = buildLogReport();
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { ok = document.execCommand('copy'); } catch (_) {}
+        ta.remove();
+      }
+      showToast(ok ? '기록을 복사했어요. AI에게 붙여넣고 "해결해 줘"라고 하세요.' : '복사하지 못했어요.', ok ? 'default' : 'error');
+    }
+
+    function clearLog() {
+      try { localStorage.removeItem(LOG_KEY); } catch (_) {}
+      renderLogSummary();
+      showToast('기록을 지웠어요.');
+    }
+
+    function renderLogSummary() {
+      const el = document.getElementById('logSummary');
+      if (!el) return;
+      const entries = readLog();
+      const errors = entries.filter((e) => e.level === 'error');
+      const last = errors[errors.length - 1];
+      el.textContent = errors.length
+        ? `오류 ${errors.length}건 · 마지막: ${new Date(last.t).toLocaleString('ko-KR')} (${last.code || last.event})`
+        : `기록 ${entries.length}개 · 오류 없음`;
+    }
+
+    window.addEventListener('error', (e) => {
+      logEvent('error', 'js_error', { message: e.message, source: e.filename, line: e.lineno, col: e.colno, stack: String(e.error?.stack || '').slice(0, 500) });
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      logEvent('error', 'unhandled_rejection', { message: String(e.reason?.message || e.reason).slice(0, 300), stack: String(e.reason?.stack || '').slice(0, 500) });
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (state.isBusy) logEvent('info', 'visibility_change', { visibility: document.visibilityState });
+      if (state.isBusy && document.visibilityState === 'visible') acquireWakeLock();
+    });
+    window.addEventListener('offline', () => { if (state.isBusy) logEvent('warn', 'went_offline'); });
+    window.addEventListener('online', () => { if (state.isBusy) logEvent('info', 'back_online'); });
+
+    // Keep the screen on during long batches; iOS kills in-flight requests when the screen locks.
+    let wakeLock = null;
+    async function acquireWakeLock() {
+      try {
+        if ('wakeLock' in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; });
+        }
+      } catch (err) {
+        logEvent('warn', 'wake_lock_failed', { message: String(err?.message || err) });
+      }
+    }
+    function releaseWakeLock() {
+      try { wakeLock?.release(); } catch (_) {}
+      wakeLock = null;
+    }
+
+    // =========================================================================
     // INITIALIZATION
     // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
       loadSettings();
+      logEvent('info', 'app_start', { version: APP_VERSION, ua: navigator.userAgent, ownKey: Boolean(state.settings.apiKey) });
       lucide.createIcons();
       setupFileInput();
       setupFileDragDrop();
@@ -755,7 +908,7 @@
       setTimeout(() => {
         el.classList.add('opacity-0', '-translate-y-1');
         setTimeout(() => el.remove(), 220);
-      }, 2400);
+      }, type === 'error' ? 5000 : 2400);
     }
 
     // =========================================================================
@@ -809,12 +962,41 @@
       });
     }
 
+    // iOS's photo picker does not hand files over in the order they were tapped.
+    // Screenshots/photos are numbered as they are taken (IMG_0123...), so sort by that number,
+    // falling back to the file time, and keep the given order when neither tells them apart.
+    function sortPickedFiles(files) {
+      const names = files.map((f) => f.name || '');
+      const namesUsable = names.every((n) => /\d/.test(n)) && new Set(names).size === names.length;
+      const times = files.map((f) => f.lastModified || 0);
+      const timesUsable = times.every((t) => t > 0) && new Set(times).size === times.length;
+      const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+      const indexed = files.map((f, i) => ({ f, i }));
+      let sortedBy = 'picker';
+      if (namesUsable) {
+        sortedBy = 'name';
+        indexed.sort((a, b) => collator.compare(a.f.name, b.f.name) || a.i - b.i);
+      } else if (timesUsable) {
+        sortedBy = 'time';
+        indexed.sort((a, b) => a.f.lastModified - b.f.lastModified || a.i - b.i);
+      }
+      return { sorted: indexed.map((x) => x.f), sortedBy, changed: indexed.some((x, pos) => x.i !== pos) };
+    }
+
     async function addImageFiles(files) {
-      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
-      if (imageFiles.length === 0) {
+      const picked = files.filter((f) => f.type.startsWith('image/'));
+      if (picked.length === 0) {
         showToast('이미지 파일만 불러올 수 있습니다.', 'error');
         return;
       }
+      const { sorted: imageFiles, sortedBy, changed } = sortPickedFiles(picked);
+      logEvent('info', 'files_added', {
+        count: picked.length,
+        sortedBy,
+        reordered: changed,
+        pickerOrder: picked.map((f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified })),
+        finalOrder: imageFiles.map((f) => f.name)
+      });
 
       const wasEmpty = state.pages.length === 0;
       const startIndex = state.pages.length;
@@ -836,6 +1018,7 @@
           });
         } catch (err) {
           console.error('이미지 로드 실패:', err);
+          logEvent('error', 'image_load_failed', { name: file.name, type: file.type, size: file.size });
         }
       }
 
@@ -849,7 +1032,9 @@
       if (!document.getElementById('managerSheet').classList.contains('hidden')) {
         renderManagerGrid();
       }
-      showToast(`${imageFiles.length}장 추가되었습니다.`);
+      showToast(changed
+        ? `${imageFiles.length}장 추가 · 찍은 순서대로 정렬했어요`
+        : `${imageFiles.length}장 추가되었습니다.`);
     }
 
     function loadImageDimensions(url) {
@@ -1021,6 +1206,8 @@
 
     function closeFullscreen() {
       state.isFullscreen = false;
+      fsView.pageId = null;
+      resetFsZoom(false);
       state.isPeeking = false;
       document.getElementById('fullscreenModal').classList.add('hidden');
       renderUI();
@@ -1034,6 +1221,10 @@
       const total = state.pages.length;
       const isTranslated = Boolean(page.translatedUrl);
       const fsImg = document.getElementById('fsImage');
+      if (fsView.pageId !== page.id) {
+        fsView.pageId = page.id;
+        resetFsZoom(false);
+      }
       const fsBadge = document.getElementById('fsStatusBadge');
       const fsPeekBtn = document.getElementById('fsPeekBtn');
 
@@ -1076,18 +1267,60 @@
       applyToggle(nextBtn, showUI && hasNext);
     }
 
+    // Fullscreen zoom state. transform-origin is the top-left corner, so a point p on screen
+    // shows image point (p - x) / scale.
+    const FS_MAX_SCALE = 5;
+    const fsView = { scale: 1, x: 0, y: 0, pageId: null };
+
+    function applyFsTransform(animate = false) {
+      const img = document.getElementById('fsImage');
+      img.style.transition = animate ? 'transform 0.2s ease' : 'none';
+      img.style.transformOrigin = '0 0';
+      img.style.transform = `translate(${fsView.x}px, ${fsView.y}px) scale(${fsView.scale})`;
+    }
+
+    function clampFsView() {
+      const zone = document.getElementById('fsTouchZone');
+      const w = zone.clientWidth;
+      const h = zone.clientHeight;
+      fsView.scale = Math.min(FS_MAX_SCALE, Math.max(1, fsView.scale));
+      fsView.x = Math.min(0, Math.max(w - w * fsView.scale, fsView.x));
+      fsView.y = Math.min(0, Math.max(h - h * fsView.scale, fsView.y));
+    }
+
+    function resetFsZoom(animate = false) {
+      fsView.scale = 1;
+      fsView.x = 0;
+      fsView.y = 0;
+      applyFsTransform(animate);
+    }
+
     function setupFullscreenGestures() {
       const zone = document.getElementById('fsTouchZone');
-      const fsImg = document.getElementById('fsImage');
       const fsPeekBtn = document.getElementById('fsPeekBtn');
 
-      let pointerId = null;
+      // Stop iOS Safari from zooming the whole page instead of the picture.
+      document.getElementById('fullscreenModal').addEventListener('gesturestart', (e) => e.preventDefault());
+
+      const pointers = new Map(); // pointerId -> { x, y } relative to the zone
+      let primaryId = null;
       let startX = 0;
       let startY = 0;
       let downTime = 0;
+      let moved = false;
       let isSwiping = false;
       let didPeek = false;
+      let multiTouch = false;
       let longPressTimer = null;
+      let pinch = null; // { s0, x0, y0, mid0, dist0 }
+      let pan = null; // { px, py, x0, y0 }
+      let lastTap = { time: 0, x: 0, y: 0 };
+      let singleTapTimer = null;
+
+      const local = (e) => {
+        const r = zone.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+      };
 
       const clearHoldTimer = () => {
         if (longPressTimer) {
@@ -1103,71 +1336,181 @@
         }
       };
 
+      const startPinch = () => {
+        const [a, b] = [...pointers.values()];
+        pinch = {
+          s0: fsView.scale,
+          x0: fsView.x,
+          y0: fsView.y,
+          mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+          dist0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+        };
+        pan = null;
+      };
+
+      const startPan = (p) => {
+        pan = { px: p.x, py: p.y, x0: fsView.x, y0: fsView.y };
+      };
+
       zone.addEventListener('pointerdown', (e) => {
         if (!state.isFullscreen) return;
-        pointerId = e.pointerId;
-        startX = e.clientX;
-        startY = e.clientY;
-        downTime = Date.now();
-        isSwiping = false;
-        didPeek = false;
+        const p = local(e);
+        pointers.set(e.pointerId, p);
 
-        const page = getCurrentPage();
-        if (page?.translatedUrl) {
+        if (pointers.size === 1) {
+          primaryId = e.pointerId;
+          startX = p.x;
+          startY = p.y;
+          downTime = Date.now();
+          moved = false;
+          isSwiping = false;
+          didPeek = false;
+          multiTouch = false;
+          if (fsView.scale > 1) startPan(p);
+
+          const page = getCurrentPage();
+          if (page?.translatedUrl) {
+            clearHoldTimer();
+            longPressTimer = setTimeout(() => {
+              if (!isSwiping && !moved && pointers.size === 1) {
+                didPeek = true;
+                state.isPeeking = true;
+                renderFullscreen();
+              }
+            }, 280);
+          }
+        } else if (pointers.size === 2) {
+          multiTouch = true;
           clearHoldTimer();
-          longPressTimer = setTimeout(() => {
-            if (!isSwiping && pointerId !== null) {
-              didPeek = true;
-              state.isPeeking = true;
-              renderFullscreen();
-            }
-          }, 280);
+          stopFsPeek();
+          if (isSwiping) {
+            isSwiping = false;
+            fsView.x = 0;
+          }
+          startPinch();
         }
       });
 
       zone.addEventListener('pointermove', (e) => {
-        if (pointerId !== e.pointerId) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
+        if (!pointers.has(e.pointerId)) return;
+        const p = local(e);
+        pointers.set(e.pointerId, p);
+
+        if (pinch && pointers.size >= 2) {
+          const [a, b] = [...pointers.values()];
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+          // Allow a little under-zoom while pinching; it springs back to 1x on release.
+          const s = Math.min(FS_MAX_SCALE, Math.max(0.8, pinch.s0 * (dist / pinch.dist0)));
+          // Keep the image point that was under the fingers' midpoint under the new midpoint.
+          const cx = (pinch.mid0.x - pinch.x0) / pinch.s0;
+          const cy = (pinch.mid0.y - pinch.y0) / pinch.s0;
+          fsView.scale = s;
+          fsView.x = mid.x - cx * s;
+          fsView.y = mid.y - cy * s;
+          if (s >= 1) clampFsView();
+          applyFsTransform(false);
+          return;
+        }
+
+        if (e.pointerId !== primaryId) return;
+        const dx = p.x - startX;
+        const dy = p.y - startY;
+        if (Math.hypot(dx, dy) > 10) {
+          moved = true;
+          clearHoldTimer();
+        }
+
+        if (fsView.scale > 1) {
+          if (!pan) startPan(p);
+          fsView.x = pan.x0 + (p.x - pan.px);
+          fsView.y = pan.y0 + (p.y - pan.py);
+          clampFsView();
+          applyFsTransform(false);
+          return;
+        }
 
         if (!isSwiping && Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy)) {
           clearHoldTimer();
           stopFsPeek();
-          if (state.pages.length > 1) {
-            isSwiping = true;
-            fsImg.style.transition = 'none';
-          }
+          if (state.pages.length > 1) isSwiping = true;
         }
 
         if (isSwiping) {
-          const clampedDx = Math.max(-120, Math.min(120, dx * 0.45));
-          fsImg.style.transform = `translateX(${clampedDx}px)`;
+          fsView.x = Math.max(-120, Math.min(120, dx * 0.45));
+          applyFsTransform(false);
         }
       });
 
+      const handleTap = (p) => {
+        const now = Date.now();
+        if (now - lastTap.time < 300 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 40) {
+          // Double tap: zoom in around the tap, or back out.
+          clearTimeout(singleTapTimer);
+          lastTap.time = 0;
+          if (fsView.scale > 1) {
+            resetFsZoom(true);
+          } else {
+            const s = 2.5;
+            fsView.scale = s;
+            fsView.x = p.x - p.x * s;
+            fsView.y = p.y - p.y * s;
+            clampFsView();
+            applyFsTransform(true);
+          }
+          return;
+        }
+        lastTap = { time: now, x: p.x, y: p.y };
+        // Single tap toggles the controls, after waiting to see whether a second tap follows.
+        clearTimeout(singleTapTimer);
+        singleTapTimer = setTimeout(() => {
+          state.fsControlsVisible = !state.fsControlsVisible;
+          renderFullscreen();
+        }, 260);
+      };
+
       const finishFsPointer = (e) => {
-        if (pointerId !== e.pointerId) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
+        if (!pointers.has(e.pointerId)) return;
+        const p = local(e);
+        pointers.delete(e.pointerId);
+
+        if (pinch) {
+          if (pointers.size >= 2) {
+            startPinch();
+          } else {
+            pinch = null;
+            if (fsView.scale <= 1.05) {
+              resetFsZoom(true);
+            } else if (pointers.size === 1) {
+              const [rest] = [...pointers.entries()];
+              primaryId = rest[0];
+              startPan(rest[1]);
+            }
+          }
+          return;
+        }
+
+        if (e.pointerId !== primaryId || pointers.size > 0) return;
+        const dx = p.x - startX;
+        const dy = p.y - startY;
         const elapsed = Date.now() - downTime;
         clearHoldTimer();
         stopFsPeek();
+        pan = null;
+        primaryId = null;
 
         if (isSwiping) {
-          fsImg.style.transition = 'transform 0.15s ease';
-          fsImg.style.transform = 'translateX(0px)';
+          isSwiping = false;
           if (dx <= -40 && state.currentIndex < state.pages.length - 1) {
             goToPage(state.currentIndex + 1);
           } else if (dx >= 40 && state.currentIndex > 0) {
             goToPage(state.currentIndex - 1);
           }
-        } else if (!didPeek && Math.hypot(dx, dy) < 10 && elapsed < 280) {
-          // Single quick tap toggles fullscreen controls cleanly
-          state.fsControlsVisible = !state.fsControlsVisible;
-          renderFullscreen();
+          fsView.x = 0;
+          applyFsTransform(true);
+        } else if (!multiTouch && !didPeek && Math.hypot(dx, dy) < 10 && elapsed < 280) {
+          handleTap(p);
         }
-        pointerId = null;
-        isSwiping = false;
       };
 
       zone.addEventListener('pointerup', finishFsPointer);
@@ -1433,8 +1776,11 @@
       document.getElementById('barUntranslated').classList.toggle('hidden', isTranslated);
       document.getElementById('barTranslated').classList.toggle('hidden', !isTranslated);
 
-      document.getElementById('translateAllBtnA').classList.toggle('hidden', total <= 1 || untranslatedCount === 0);
-      document.getElementById('translateAllBtnB').classList.toggle('hidden', untranslatedCount === 0);
+      const batchTargetCount = nextBatchTargets().length;
+      document.getElementById('translateAllBtnA').classList.toggle('hidden', (total <= 1 && !state.batchPaused) || batchTargetCount === 0);
+      document.getElementById('translateAllBtnB').classList.toggle('hidden', batchTargetCount === 0);
+      document.getElementById('translateAllLabelA').textContent = state.batchPaused ? `이어서 번역 (${batchTargetCount})` : '전체 번역';
+      document.getElementById('translateAllLabelB').textContent = state.batchPaused ? `이어서 (${batchTargetCount})` : '남은 번역';
       document.getElementById('saveAllBtn').classList.toggle('hidden', translatedCount <= 1);
 
       renderThumbStrip();
@@ -1458,6 +1804,7 @@
           <img src="${p.translatedUrl || p.originalUrl}" alt="${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
           <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-white text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
           ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white"></span>' : ''}
+          ${!p.translatedUrl && p.failed ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500 ring-1 ring-white"></span>' : ''}
         `;
 
         attachPointerReorder(card, idx, 'data-thumb-index', () => goToPage(idx));
@@ -1587,54 +1934,132 @@
       }
     }
 
+    class PausedError extends Error {
+      constructor() {
+        super('일시정지됨');
+        this.code = 'PAUSED';
+      }
+    }
+
+    function beginRun() {
+      state.isBusy = true;
+      state.stopRequested = false;
+      acquireWakeLock();
+      renderUI();
+    }
+
+    function endRun() {
+      state.isBusy = false;
+      state.stopRequested = false;
+      state.activeAbort = null;
+      releaseWakeLock();
+      setProgress(false);
+      renderUI();
+    }
+
+    // 일시정지: stop right away; the page in progress stays untranslated and is redone on resume.
+    function requestStop() {
+      if (!state.isBusy || state.stopRequested) return;
+      state.stopRequested = true;
+      logEvent('info', 'stop_requested', { page: state.currentIndex + 1 });
+      try { state.activeAbort?.abort(); } catch (_) {}
+      document.getElementById('progressStepText').textContent = '멈추는 중...';
+    }
+
     async function runCurrentTranslation() {
       const page = getCurrentPage();
       if (!page || state.isBusy) return;
 
-      state.isBusy = true;
+      beginRun();
+      logEvent('info', 'single_start', { page: state.currentIndex + 1, name: page.name });
       try {
         await translateSinglePage(page, 1, 1);
+        page.failed = null;
         renderUI();
         showToast('번역이 완료되었습니다.');
       } catch (err) {
-        console.error(err);
-        showToast(err.message || '번역 중 오류가 발생했습니다.', 'error');
+        if (err instanceof PausedError) {
+          showToast('번역을 멈췄어요.');
+        } else {
+          console.error(err);
+          page.failed = { code: err.code, message: err.message };
+          showToast(err.message || '번역 중 오류가 발생했습니다.', 'error');
+          if (err.code === 'KEY' || err.daily) openSheet('settingsSheet');
+        }
       } finally {
-        state.isBusy = false;
-        setProgress(false);
+        endRun();
       }
+    }
+
+    function nextBatchTargets() {
+      return state.pages.filter((p) => !p.translatedUrl && !p.failed);
     }
 
     async function runBatchTranslation() {
       if (state.isBusy) return;
-      const targets = state.pages.filter((p) => !p.translatedUrl);
+      const targets = nextBatchTargets();
       if (targets.length === 0) {
-        showToast('이미 모든 페이지가 번역되었습니다.');
+        const failedCount = state.pages.filter((p) => !p.translatedUrl && p.failed).length;
+        showToast(failedCount
+          ? `남은 ${failedCount}장은 번역에 실패한 페이지예요. 그 페이지에서 '이 페이지 번역'으로 다시 시도해 주세요.`
+          : '이미 모든 페이지가 번역되었습니다.');
         return;
       }
 
-      state.isBusy = true;
+      const resumed = state.batchPaused;
+      state.batchPaused = false;
+      beginRun();
+      logEvent('info', 'batch_start', {
+        targets: targets.length,
+        total: state.pages.length,
+        resumed,
+        firstPage: state.pages.indexOf(targets[0]) + 1,
+        minGapMs: state.minGapMs
+      });
+
       let done = 0;
+      let skipped = 0;
       try {
         for (const page of targets) {
           const idx = state.pages.indexOf(page);
-          if (idx !== -1) {
-            state.currentIndex = idx;
-            renderUI();
-            scrollActiveThumbIntoView();
+          if (idx === -1) continue;
+          state.currentIndex = idx;
+          renderUI();
+          scrollActiveThumbIntoView();
+          try {
+            await translateSinglePage(page, done + skipped + 1, targets.length);
+            page.failed = null;
+            done++;
+          } catch (err) {
+            // Problems with this one image: note it and move on to the next page.
+            if (!(err instanceof PausedError) && err.scope === 'page') {
+              page.failed = { code: err.code, message: err.message };
+              skipped++;
+              logEvent('warn', 'page_skipped', { page: idx + 1, name: page.name, code: err.code });
+              showToast(`${idx + 1}번째 페이지는 건너뛰었어요: ${err.message}`, 'error');
+              continue;
+            }
+            throw err;
           }
-          await translateSinglePage(page, done + 1, targets.length);
-          done++;
           renderUI();
         }
-        showToast(`${done}장 번역이 완료되었습니다.`);
+        logEvent('info', 'batch_done', { done, skipped });
+        showToast(skipped ? `${done}장 완료, ${skipped}장은 실패해서 건너뛰었어요.` : `${done}장 번역이 완료되었습니다.`);
       } catch (err) {
-        console.error(err);
-        showToast(err.message || '일괄 번역 중 오류가 발생했습니다.', 'error');
+        const remaining = nextBatchTargets();
+        state.batchPaused = remaining.length > 0;
+        const nextNo = remaining.length ? state.pages.indexOf(remaining[0]) + 1 : null;
+        if (err instanceof PausedError) {
+          logEvent('info', 'batch_paused', { reason: 'user', done, remaining: remaining.length, nextPage: nextNo });
+          showToast(nextNo ? `일시정지했어요. '이어서 번역'을 누르면 ${nextNo}번째부터 이어가요.` : '일시정지했어요.');
+        } else {
+          console.error(err);
+          logEvent('warn', 'batch_paused', { reason: err.code, done, remaining: remaining.length, nextPage: nextNo });
+          showToast(`${err.message} 그래서 멈췄어요.${nextNo ? ` '이어서 번역'을 누르면 ${nextNo}번째부터 이어가요.` : ''}`, 'error');
+          if (err.code === 'KEY' || err.daily) openSheet('settingsSheet');
+        }
       } finally {
-        state.isBusy = false;
-        setProgress(false);
-        renderUI();
+        endRun();
       }
     }
 
@@ -1644,7 +2069,13 @@
 
       const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
 
-      const bubbles = await translateWithRetry(base64, mimeType, prefix);
+      const ctx = {
+        page: state.pages.indexOf(page) + 1,
+        name: page.name,
+        sizeKB: Math.round((base64.length * 0.75) / 1024)
+      };
+      const bubbles = await translateWithRetry(base64, mimeType, prefix, ctx);
+      if (state.stopRequested) throw new PausedError();
 
       page.bubbles = bubbles.map((b, i) => ({
         id: `b_${i}`,
@@ -1687,54 +2118,101 @@
 
     // ---------- Error handling & retry ----------
     class TranslateError extends Error {
-      constructor(code, message, retryable = false) {
+      constructor(code, message, retryable = false, info = {}) {
         super(message);
         this.code = code;
         this.retryable = retryable;
+        this.info = info;
+        this.daily = Boolean(info.daily);
+      }
+      // 'page' = only this image is the problem, so a batch can skip it and continue.
+      get scope() {
+        return ['BLOCKED', 'EMPTY', 'PARSE', 400, 413].includes(this.code) ? 'page' : 'global';
       }
     }
 
     const REQUEST_TIMEOUT_MS = 70000;
-    const RETRY_DELAYS_S = [3, 8]; // waits before the 2nd and 3rd attempt
+    const MAX_ATTEMPTS = 5;
+    const BACKOFF_S = [4, 10, 20, 40]; // waits before attempts 2..5 (±20% jitter) when Google gives no retryDelay
+    const MAX_GAP_MS = 30000;
 
     // Turn an HTTP status (+ optional detail text) into a friendly error.
-    function describeError(status, detail, usingOwnKey) {
+    function describeError(status, detail, usingOwnKey, info = {}) {
       const d = String(detail || '');
       const keyHint = usingOwnKey ? '설정에서 내 API 키를 확인해 주세요.' : '잠시 후 다시 시도해 주세요.';
+      const make = (code, message, retryable = false) => new TranslateError(code, message, retryable, info);
       if (/api key|API_KEY|permission|PERMISSION_DENIED/i.test(d) && status !== 429) {
-        return new TranslateError('KEY', usingOwnKey
+        return make('KEY', usingOwnKey
           ? 'API 키가 올바르지 않거나 권한이 없어요. 설정에서 내 키를 다시 확인해 주세요.'
           : '기본 서버의 키에 문제가 있어요. 설정에서 내 API 키를 넣으면 바로 쓸 수 있어요.');
       }
       switch (status) {
-        case 400: return new TranslateError(400, '이미지를 처리하지 못했어요. 다른 이미지로 시도해 주세요.');
+        case 400: return make(400, '이미지를 처리하지 못했어요. 다른 이미지로 시도해 주세요.');
         case 401:
-        case 403: return new TranslateError(status, `API 키 인증에 실패했어요. ${keyHint}`);
-        case 404: return new TranslateError(404, '번역 모델을 찾지 못했어요. 모델이 바뀌었을 수 있어요. 앱 관리자에게 알려 주세요.');
-        case 413: return new TranslateError(413, '이미지가 너무 커요. 더 작은 이미지로 시도해 주세요.');
-        case 429: return new TranslateError(429, usingOwnKey
-          ? '내 API 키의 사용량 한도를 넘었어요. 1분쯤 뒤 다시 시도하거나, Pro 대신 Flash 모델을 써 보세요.'
-          : '기본 서버의 사용량 한도를 넘었어요. 잠시 후 다시 시도하거나, 설정에서 내 API 키를 넣어 주세요.', true);
-        case 500: return new TranslateError(500, 'Google 번역 서버에 일시적인 문제가 생겼어요. 잠시 후 다시 시도해 주세요.', true);
-        case 502: return new TranslateError(502, '번역 서버와 연결이 잠시 끊겼어요. 잠시 후 다시 시도해 주세요.', true);
-        case 503: return new TranslateError(503, 'Google 번역 서버가 지금 붐벼요. 잠시 후 다시 시도해 주세요.', true);
-        case 504: return new TranslateError(504, '번역 응답이 너무 오래 걸렸어요. 잠시 후 다시 시도해 주세요.', true);
-        default:  return new TranslateError(status || 'UNKNOWN', `알 수 없는 오류가 발생했어요.${d ? ' (' + d.slice(0, 120) + ')' : ''}`, status >= 500);
+        case 403: return make(status, `API 키 인증에 실패했어요. ${keyHint}`);
+        case 404: return make(404, '번역 모델을 찾지 못했어요. 모델이 바뀌었을 수 있어요. 앱 관리자에게 알려 주세요.');
+        case 413: return make(413, '이미지가 너무 커요. 더 작은 이미지로 시도해 주세요.');
+        case 429:
+          if (info.daily) {
+            return make(429, `오늘 무료 사용량을 다 썼어요. 한국 시간 오후 4~5시쯤 초기화돼요.${usingOwnKey ? '' : ' 설정에서 내 API 키를 넣으면 바로 이어갈 수 있어요.'}`);
+          }
+          return make(429, usingOwnKey
+            ? '내 API 키의 분당 사용량 한도에 걸렸어요.'
+            : '기본 서버의 분당 사용량 한도에 걸렸어요.', true);
+        case 500: return make(500, 'Google 번역 서버에 일시적인 문제가 생겼어요.', true);
+        case 502: return make(502, '번역 서버와 연결이 잠시 끊겼어요.', true);
+        case 503: return make(503, 'Google 번역 서버가 지금 붐벼요.', true);
+        case 504: return make(504, '번역 응답이 너무 오래 걸렸어요.', true);
+        default:  return make(status || 'UNKNOWN', `알 수 없는 오류가 발생했어요.${d ? ' (' + d.slice(0, 120) + ')' : ''}`, status >= 500);
       }
     }
 
+    // Same shape as the server's parseGeminiError (api/translate.js) for the direct-key mode.
+    function parseGeminiErrorBody(errJson) {
+      const err = errJson?.error || {};
+      const details = Array.isArray(err.details) ? err.details : [];
+      let retryAfterSec = null;
+      let quotaId = '';
+      for (const det of details) {
+        const type = String(det?.['@type'] || '');
+        if (type.endsWith('RetryInfo') && det.retryDelay) {
+          const n = parseFloat(String(det.retryDelay));
+          if (!Number.isNaN(n)) retryAfterSec = Math.ceil(n);
+        }
+        if (type.endsWith('QuotaFailure') && Array.isArray(det.violations)) {
+          quotaId = det.violations.map((v) => v?.quotaId || v?.quotaMetric || '').filter(Boolean).join(',');
+        }
+      }
+      return {
+        detail: String(err.message || '').slice(0, 300),
+        upstreamStatusText: String(err.status || ''),
+        retryAfterSec,
+        quotaId: quotaId.slice(0, 200),
+        daily: /PerDay/i.test(quotaId)
+      };
+    }
+
+    // Fetches and reads the body under one timeout, so 일시정지 can cut it off at any point.
     async function fetchWithTimeout(url, options) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+      state.activeAbort = ctrl;
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, REQUEST_TIMEOUT_MS);
       try {
-        return await fetch(url, { ...options, signal: ctrl.signal });
+        const res = await fetch(url, { ...options, signal: ctrl.signal });
+        const text = await res.text();
+        return { res, text };
       } catch (err) {
-        if (err.name === 'AbortError') {
-          throw new TranslateError('TIMEOUT', '응답이 너무 오래 걸려요. 잠시 후 다시 시도해 주세요.', true);
+        if (state.stopRequested) throw new PausedError();
+        if (timedOut) {
+          throw new TranslateError('TIMEOUT', `${REQUEST_TIMEOUT_MS / 1000}초 넘게 응답이 없어요.`, true);
         }
-        throw new TranslateError('NETWORK', '인터넷 연결이 불안정해요. 연결을 확인하고 다시 시도해 주세요.', true);
+        throw new TranslateError('NETWORK', '연결이 끊겼어요 (화면이 꺼지거나 다른 앱으로 가면 끊길 수 있어요).', true, {
+          message: String(err?.message || err).slice(0, 200)
+        });
       } finally {
         clearTimeout(timer);
+        if (state.activeAbort === ctrl) state.activeAbort = null;
       }
     }
 
@@ -1742,46 +2220,108 @@
       return new Promise(r => setTimeout(r, ms));
     }
 
+    function throwIfStopped() {
+      if (state.stopRequested) throw new PausedError();
+    }
+
+    // Counts down one second at a time so 일시정지 still works while waiting.
+    async function waitWithCountdown(seconds, onTick) {
+      for (let left = seconds; left > 0; left--) {
+        throwIfStopped();
+        onTick(left);
+        await sleep(1000);
+      }
+      throwIfStopped();
+    }
+
+    async function waitForOnline(prefix) {
+      while (!navigator.onLine) {
+        throwIfStopped();
+        setProgress(true, `${prefix}인터넷 연결을 기다리는 중...`, 40);
+        await sleep(1000);
+      }
+    }
+
     // Runs the translation, retrying temporary failures while telling the user what is happening.
-    async function translateWithRetry(base64Data, mimeType, prefix = '') {
-      const maxAttempts = RETRY_DELAYS_S.length + 1;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const tryLabel = attempt > 1 ? ` (재시도 ${attempt - 1}/${maxAttempts - 1})` : '';
+    // Rate limits: follow Google's retryDelay when given, otherwise exponential backoff with jitter,
+    // and after a 429 leave a growing gap between requests (shrinks again as requests succeed).
+    async function translateWithRetry(base64Data, mimeType, prefix = '', ctx = {}) {
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        throwIfStopped();
+        await waitForOnline(prefix);
+
+        const gapLeftMs = state.lastRequestAt + state.minGapMs - Date.now();
+        if (gapLeftMs > 0) {
+          await waitWithCountdown(Math.ceil(gapLeftMs / 1000), (left) => {
+            setProgress(true, `${prefix}사용량 한도에 맞춰 ${left}초 쉬는 중...`, 45);
+          });
+        }
+
+        const tryLabel = attempt > 1 ? ` (재시도 ${attempt - 1}/${MAX_ATTEMPTS - 1})` : '';
         setProgress(true, `${prefix}말풍선 인식 및 번역 중...${tryLabel}`, 55);
 
         // Long requests: reassure the user instead of looking frozen.
         const slowTimer = setTimeout(() => {
-          setProgress(true, `${prefix}조금 오래 걸리고 있어요. 잠시만 기다려 주세요...${tryLabel}`, 65);
+          if (!state.stopRequested) setProgress(true, `${prefix}조금 오래 걸리고 있어요. 잠시만 기다려 주세요...${tryLabel}`, 65);
         }, 12000);
 
+        const reqId = `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const started = Date.now();
+        state.lastRequestAt = started;
         try {
-          return await callGeminiVision(base64Data, mimeType);
+          const result = await callGeminiVision(base64Data, mimeType, reqId);
+          logEvent('info', 'request_ok', {
+            ...ctx, attempt, reqId,
+            elapsedMs: Date.now() - started,
+            serverMs: result.elapsedMs,
+            model: result.model,
+            bubbles: result.bubbles.length
+          });
+          if (state.minGapMs > 0) state.minGapMs = Math.max(0, state.minGapMs - 2000);
+          return result.bubbles;
         } catch (err) {
+          if (err instanceof PausedError || state.stopRequested) throw new PausedError();
           const e = err instanceof TranslateError
             ? err
-            : new TranslateError('UNKNOWN', err.message || '번역 중 오류가 발생했어요.');
-          if (!e.retryable || attempt === maxAttempts) {
-            throw new Error(`[${e.code}] ${e.message}`);
+            : new TranslateError('UNKNOWN', err.message || '번역 중 오류가 발생했어요.', false, { stack: String(err.stack || '').slice(0, 300) });
+          logEvent('error', 'request_fail', {
+            ...ctx, attempt, reqId,
+            elapsedMs: Date.now() - started,
+            code: e.code,
+            retryable: e.retryable,
+            message: e.message,
+            ...e.info,
+            online: navigator.onLine,
+            visibility: document.visibilityState,
+            minGapMs: state.minGapMs
+          });
+          if (e.code === 429 && e.retryable) {
+            state.minGapMs = Math.min(MAX_GAP_MS, Math.max(6000, state.minGapMs * 2));
           }
-          const wait = RETRY_DELAYS_S[attempt - 1];
-          for (let left = wait; left > 0; left--) {
-            setProgress(true, `${prefix}서버가 바빠요. ${left}초 뒤 자동으로 다시 시도할게요 (${attempt}/${maxAttempts - 1})`, 55);
-            await sleep(1000);
-          }
+          if (!e.retryable || attempt === MAX_ATTEMPTS) throw e;
+
+          const base = e.info.retryAfterSec != null
+            ? e.info.retryAfterSec + 2
+            : BACKOFF_S[attempt - 1] * (0.8 + Math.random() * 0.4);
+          const waitSec = Math.min(90, Math.max(3, Math.round(base)));
+          logEvent('info', 'retry_wait', { ...ctx, attempt, waitSec, code: e.code });
+          await waitWithCountdown(waitSec, (left) => {
+            setProgress(true, `${prefix}${e.message} ${left}초 뒤 자동으로 다시 시도할게요 (${attempt}/${MAX_ATTEMPTS - 1})`, 55);
+          });
         } finally {
           clearTimeout(slowTimer);
         }
       }
     }
 
-    async function callGeminiVision(base64Data, mimeType) {
+    async function callGeminiVision(base64Data, mimeType, reqId = '') {
       const directApiKey = (state.settings.apiKey || '').trim() || ENV_API_KEY;
 
       // 1. 기본 모드: 직접 입력한 키가 없으면 Vercel Serverless 프록시(/api/translate) 호출
       if (!directApiKey) {
-        const proxyRes = await fetchWithTimeout('/api/translate', {
+        const { res: proxyRes, text } = await fetchWithTimeout('/api/translate', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-client-req-id': reqId },
           body: JSON.stringify({
             base64Data,
             mimeType,
@@ -1789,26 +2329,47 @@
           })
         });
 
-        const proxyData = await proxyRes.json().catch(() => ({}));
+        let proxyData = {};
+        try { proxyData = JSON.parse(text); } catch (_) {}
         if (!proxyRes.ok) {
+          const info = {
+            httpStatus: proxyRes.status,
+            serverCode: proxyData.code,
+            upstreamStatus: proxyData.upstreamStatus,
+            upstreamStatusText: proxyData.upstreamStatusText,
+            detail: proxyData.detail,
+            retryAfterSec: proxyData.retryAfterSec ?? null,
+            quotaId: proxyData.quotaId,
+            daily: Boolean(proxyData.daily),
+            serverMs: proxyData.elapsedMs,
+            model: proxyData.model,
+            // Set when Vercel itself failed (e.g. FUNCTION_INVOCATION_TIMEOUT) instead of our code.
+            vercelError: proxyRes.headers.get('x-vercel-error') || undefined,
+            vercelId: proxyRes.headers.get('x-vercel-id') || undefined,
+            rawSample: proxyData.error ? undefined : text.slice(0, 200)
+          };
           if (proxyRes.status === 404 && !proxyData.upstreamStatus) {
             openSheet('settingsSheet');
-            throw new TranslateError(404, '번역 서버가 없어요. 설정에서 내 API 키를 넣으면 바로 쓸 수 있어요.');
+            throw new TranslateError(404, '번역 서버가 없어요. 설정에서 내 API 키를 넣으면 바로 쓸 수 있어요.', false, info);
+          }
+          if (proxyData.code === 'NO_SERVER_KEY') {
+            throw new TranslateError('KEY', '기본 서버에 API 키가 설정되지 않았어요. 설정에서 내 API 키를 넣으면 바로 쓸 수 있어요.', false, info);
           }
           if (proxyData.code === 'BLOCKED') {
-            throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.');
+            throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.', false, info);
           }
           if (proxyData.code === 'EMPTY' || proxyData.code === 'PARSE') {
-            throw new TranslateError(proxyData.code, '번역 결과를 제대로 받지 못했어요. 다시 시도해 주세요.', true);
+            throw new TranslateError(proxyData.code, '번역 결과를 제대로 받지 못했어요.', true, info);
           }
-          const err = describeError(proxyData.upstreamStatus || proxyRes.status, proxyData.detail, false);
-          if (err.code === 429 || err.code === 'KEY') openSheet('settingsSheet');
-          throw err;
+          throw describeError(proxyData.upstreamStatus || proxyRes.status, proxyData.detail, false, info);
         }
 
-        return Array.isArray(proxyData.bubbles) ? proxyData.bubbles : [];
+        return {
+          bubbles: Array.isArray(proxyData.bubbles) ? proxyData.bubbles : [],
+          model: proxyData.model,
+          elapsedMs: proxyData.elapsedMs
+        };
       }
-
       // 2. 직접 연결 모드 (개인 키 직접 입력 시)
       const toneGuide = {
         natural: '자연스러운 한국어 만화 대사체로 캐릭터 분위기에 맞게 반말/존댓말을 자연스럽게 구분해 번역하세요.',
@@ -1863,36 +2424,34 @@
         }
       };
 
-      const res = await fetchWithTimeout(endpoint, {
+      const { res, text } = await fetchWithTimeout(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': directApiKey },
         body: JSON.stringify(payload)
       });
 
+      let data = null;
+      try { data = JSON.parse(text); } catch (_) {}
+
       if (!res.ok) {
-        let detail = '';
-        try {
-          const errJson = await res.json();
-          detail = errJson?.error?.message || '';
-        } catch (_) {}
-        throw describeError(res.status, detail, true);
+        const info = { httpStatus: res.status, model: modelName, ...parseGeminiErrorBody(data) };
+        throw describeError(res.status, info.detail, true, info);
       }
 
-      const data = await res.json().catch(() => null);
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawText) {
         const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason;
         if (reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT' || reason === 'OTHER') {
-          throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.');
+          throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.', false, { reason, model: modelName });
         }
-        throw new TranslateError('EMPTY', '번역 결과가 비어 있어요. 다시 시도해 주세요.', true);
+        throw new TranslateError('EMPTY', '번역 결과가 비어 있어요.', true, { reason, model: modelName });
       }
 
       try {
         const parsed = JSON.parse(rawText);
-        return Array.isArray(parsed.bubbles) ? parsed.bubbles : [];
+        return { bubbles: Array.isArray(parsed.bubbles) ? parsed.bubbles : [], model: modelName };
       } catch (_) {
-        throw new TranslateError('PARSE', '번역 결과를 읽지 못했어요. 다시 시도해 주세요.', true);
+        throw new TranslateError('PARSE', '번역 결과를 읽지 못했어요.', true, { model: modelName, sample: rawText.slice(0, 200) });
       }
     }
 
@@ -2156,6 +2715,7 @@
     function openSheet(id) {
       const sheet = document.getElementById(id);
       if (!sheet) return;
+      if (id === 'settingsSheet') renderLogSummary();
       sheet.classList.remove('hidden');
       requestAnimationFrame(() => {
         sheet.querySelector('.sheet-backdrop')?.classList.remove('opacity-0');
