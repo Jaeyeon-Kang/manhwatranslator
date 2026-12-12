@@ -445,49 +445,6 @@
       </div>
     </footer>
 
-    <!-- ==================== ORDER PICKER (iOS does not report tap order) ==================== -->
-    <div id="orderSheet" class="hidden absolute inset-0 z-[60] flex flex-col justify-end">
-      <div onclick="finishOrderPick(false)" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
-      <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[92%] flex flex-col translate-y-full border-t border-line">
-        <div class="pt-2.5 pb-1 flex justify-center shrink-0">
-          <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
-        </div>
-        <div class="px-4 py-2.5 border-b border-line shrink-0">
-          <div class="flex items-center justify-between">
-            <h2 class="text-[15px] font-bold text-ink">읽는 순서대로 탭하세요</h2>
-            <button onclick="finishOrderPick(false)" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="취소">
-              <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
-            </button>
-          </div>
-          <p class="text-[11px] text-muted leading-relaxed mt-0.5">
-            아이폰은 사진을 고른 순서를 웹사이트에 알려주지 않아요. 첫 장부터 차례로 탭하면 번호가 붙어요.
-          </p>
-          <div class="flex gap-1.5 mt-2">
-            <button onclick="reverseOrderDisplay()" class="h-8 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[12px] font-semibold flex items-center gap-1">
-              <i data-lucide="arrow-down-up" stroke-width="1.75" class="w-3.5 h-3.5"></i><span>거꾸로</span>
-            </button>
-            <button onclick="undoOrderTap()" class="h-8 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[12px] font-semibold flex items-center gap-1">
-              <i data-lucide="undo-2" stroke-width="1.75" class="w-3.5 h-3.5"></i><span>되돌리기</span>
-            </button>
-            <button onclick="clearOrderTaps()" class="h-8 px-2.5 rounded-lg bg-white border border-line text-muted active:bg-zinc-100 text-[12px] font-semibold">번호 지우기</button>
-          </div>
-        </div>
-        <div class="p-3 overflow-y-auto flex-1">
-          <div id="orderGrid" class="grid grid-cols-3 gap-2"></div>
-        </div>
-        <div class="p-3.5 pt-2.5 bg-white border-t border-line safe-bottom shrink-0">
-          <p id="orderHint" class="text-[11px] text-muted text-center mb-2"></p>
-          <button
-            id="orderConfirmBtn"
-            onclick="finishOrderPick(true)"
-            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold"
-          >
-            이 순서대로 추가
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- ==================== MY COMICS (SESSIONS) ==================== -->
     <div id="sessionsSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
       <div onclick="closeSheet('sessionsSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
@@ -851,7 +808,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-12b';
+    const APP_VERSION = '2026-12-12c';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -1441,132 +1398,6 @@
       });
     }
 
-    // Starting order for the order picker: photo number (IMG_0123...) = the order they were taken,
-    // falling back to the file time, and keeping the given order when neither tells them apart.
-    function sortPickedFiles(files) {
-      const names = files.map((f) => f.name || '');
-      const namesUsable = names.every((n) => /\d/.test(n)) && new Set(names).size === names.length;
-      const times = files.map((f) => f.lastModified || 0);
-      const timesUsable = times.every((t) => t > 0) && new Set(times).size === times.length;
-      const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-      const indexed = files.map((f, i) => ({ f, i }));
-      let sortedBy = 'picker';
-      if (namesUsable) {
-        sortedBy = 'name';
-        indexed.sort((a, b) => collator.compare(a.f.name, b.f.name) || a.i - b.i);
-      } else if (timesUsable) {
-        sortedBy = 'time';
-        indexed.sort((a, b) => a.f.lastModified - b.f.lastModified || a.i - b.i);
-      }
-      return { sorted: indexed.map((x) => x.f), sortedBy };
-    }
-
-    // =========================================================================
-    // ORDER PICKER: tap photos in reading order (numbers 1, 2, 3 ...)
-    // =========================================================================
-    let orderPick = null; // { files, urls, display: [fileIdx], taps: [fileIdx], reversed, resolve }
-
-    function pickOrder(files) {
-      return new Promise((resolve) => {
-        orderPick = {
-          files,
-          urls: files.map((f) => URL.createObjectURL(f)),
-          display: files.map((_, i) => i),
-          taps: [],
-          reversed: false,
-          resolve
-        };
-        renderOrderGrid();
-        openSheet('orderSheet');
-      });
-    }
-
-    function renderOrderGrid() {
-      if (!orderPick) return;
-      const grid = document.getElementById('orderGrid');
-      grid.innerHTML = orderPick.display.map((i) => `
-        <button type="button" data-file="${i}" onclick="toggleOrderTap(${i})"
-          class="order-card relative aspect-[3/4] rounded-lg overflow-hidden bg-white border border-line">
-          <img src="${orderPick.urls[i]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover pointer-events-none" />
-          <span class="order-dim hidden absolute inset-0 bg-black/45"></span>
-          <span class="order-num hidden absolute top-1.5 left-1.5 min-w-[26px] h-[26px] px-1.5 rounded-full bg-ink text-white text-[13px] font-bold flex items-center justify-center ring-2 ring-white tabular-nums"></span>
-        </button>`).join('');
-      renderOrderBadges();
-    }
-
-    function renderOrderBadges() {
-      if (!orderPick) return;
-      const { taps, files } = orderPick;
-      document.querySelectorAll('#orderGrid .order-card').forEach((card) => {
-        const n = taps.indexOf(Number(card.dataset.file)) + 1;
-        card.querySelector('.order-num').textContent = n ? String(n) : '';
-        card.querySelector('.order-num').classList.toggle('hidden', !n);
-        card.querySelector('.order-dim').classList.toggle('hidden', !n);
-        card.classList.toggle('border-ink', Boolean(n));
-      });
-      const total = files.length;
-      const btn = document.getElementById('orderConfirmBtn');
-      const hint = document.getElementById('orderHint');
-      if (taps.length === 0) {
-        btn.textContent = `보이는 순서대로 ${total}장 추가`;
-        hint.textContent = '탭하지 않으면 지금 보이는 순서대로 추가돼요.';
-      } else if (taps.length < total) {
-        btn.textContent = `${total}장 추가 (탭한 ${taps.length}장 먼저)`;
-        hint.textContent = `${taps.length} / ${total}장 선택됨 · 나머지는 보이는 순서대로 뒤에 붙어요.`;
-      } else {
-        btn.textContent = `탭한 순서대로 ${total}장 추가`;
-        hint.textContent = '모두 선택했어요.';
-      }
-    }
-
-    function toggleOrderTap(i) {
-      if (!orderPick) return;
-      const k = orderPick.taps.indexOf(i);
-      if (k === -1) orderPick.taps.push(i);
-      else orderPick.taps.splice(k, 1);
-      renderOrderBadges();
-    }
-
-    function undoOrderTap() {
-      if (!orderPick) return;
-      orderPick.taps.pop();
-      renderOrderBadges();
-    }
-
-    function clearOrderTaps() {
-      if (!orderPick) return;
-      orderPick.taps = [];
-      renderOrderBadges();
-    }
-
-    function reverseOrderDisplay() {
-      if (!orderPick) return;
-      orderPick.display.reverse();
-      orderPick.reversed = !orderPick.reversed;
-      renderOrderGrid();
-    }
-
-    function finishOrderPick(confirmed) {
-      if (!orderPick) return;
-      const { files, urls, display, taps, reversed, resolve } = orderPick;
-      orderPick = null;
-      closeSheet('orderSheet');
-      setTimeout(() => {
-        urls.forEach((u) => URL.revokeObjectURL(u));
-        document.getElementById('orderGrid').innerHTML = '';
-      }, 300);
-      if (!confirmed) {
-        resolve(null);
-        return;
-      }
-      const rest = display.filter((i) => !taps.includes(i));
-      resolve({
-        files: [...taps, ...rest].map((i) => files[i]),
-        mode: taps.length === 0 ? 'shown' : rest.length ? 'partial' : 'tapped',
-        reversed
-      });
-    }
-
     async function addImageFiles(files) {
       const picked = files.filter((f) => f.type.startsWith('image/'));
       if (picked.length === 0) {
@@ -1574,28 +1405,12 @@
         return;
       }
       await sessionsReady;
-      const { sorted, sortedBy } = sortPickedFiles(picked);
-      // Safari's photo picker doesn't tell web pages the tap order (only native apps can ask for it),
-      // so with several photos the user taps them in reading order here.
-      let imageFiles = sorted;
-      let orderMode = 'single';
-      let reversed = false;
-      if (sorted.length > 1) {
-        const picked2 = await pickOrder(sorted);
-        if (!picked2) {
-          logEvent('info', 'files_add_cancelled', { count: picked.length });
-          showToast('사진 추가를 취소했어요.');
-          return;
-        }
-        ({ files: imageFiles, mode: orderMode, reversed } = picked2);
-      }
+      // Keep the order the photo picker hands over: on iPhone that is the order the photos were tapped.
+      // (File names are random IDs like 1E36E3A7-....jpeg, so sorting by name scrambles them.)
+      const imageFiles = picked;
       logEvent('info', 'files_added', {
         count: picked.length,
-        sortedBy,
-        orderMode,
-        reversed,
-        pickerOrder: picked.map((f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified })),
-        finalOrder: imageFiles.map((f) => f.name)
+        pickerOrder: picked.map((f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified }))
       });
 
       const wasEmpty = state.pages.length === 0;
