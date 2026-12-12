@@ -142,6 +142,15 @@
           <span>페이지 정리</span>
         </button>
 
+        <!-- My comics (sessions) -->
+        <button
+          onclick="openSessionsSheet()"
+          class="h-8 w-8 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 flex items-center justify-center transition-colors"
+          aria-label="내 만화"
+        >
+          <i data-lucide="library" stroke-width="1.75" class="w-4 h-4"></i>
+        </button>
+
         <!-- Settings Button -->
         <button
           onclick="openSheet('settingsSheet')"
@@ -186,6 +195,14 @@
             <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
             <span>사진 선택 (여러 장 가능)</span>
           </div>
+        </div>
+
+        <div id="recentInline" class="hidden w-full mt-5">
+          <div class="flex items-baseline justify-between mb-2 px-0.5">
+            <p class="text-[13px] font-bold text-ink">최근 만화</p>
+            <p class="text-[11px] text-muted">마지막으로 본 뒤 24시간 동안 보관</p>
+          </div>
+          <div id="recentInlineList" class="space-y-2"></div>
         </div>
       </section>
 
@@ -427,6 +444,78 @@
         </button>
       </div>
     </footer>
+
+    <!-- ==================== ORDER PICKER (iOS does not report tap order) ==================== -->
+    <div id="orderSheet" class="hidden absolute inset-0 z-[60] flex flex-col justify-end">
+      <div onclick="finishOrderPick(false)" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[92%] flex flex-col translate-y-full border-t border-line">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0">
+          <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
+        </div>
+        <div class="px-4 py-2.5 border-b border-line shrink-0">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[15px] font-bold text-ink">읽는 순서대로 탭하세요</h2>
+            <button onclick="finishOrderPick(false)" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="취소">
+              <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-[11px] text-muted leading-relaxed mt-0.5">
+            아이폰은 사진을 고른 순서를 웹사이트에 알려주지 않아요. 첫 장부터 차례로 탭하면 번호가 붙어요.
+          </p>
+          <div class="flex gap-1.5 mt-2">
+            <button onclick="reverseOrderDisplay()" class="h-8 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[12px] font-semibold flex items-center gap-1">
+              <i data-lucide="arrow-down-up" stroke-width="1.75" class="w-3.5 h-3.5"></i><span>거꾸로</span>
+            </button>
+            <button onclick="undoOrderTap()" class="h-8 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[12px] font-semibold flex items-center gap-1">
+              <i data-lucide="undo-2" stroke-width="1.75" class="w-3.5 h-3.5"></i><span>되돌리기</span>
+            </button>
+            <button onclick="clearOrderTaps()" class="h-8 px-2.5 rounded-lg bg-white border border-line text-muted active:bg-zinc-100 text-[12px] font-semibold">번호 지우기</button>
+          </div>
+        </div>
+        <div class="p-3 overflow-y-auto flex-1">
+          <div id="orderGrid" class="grid grid-cols-3 gap-2"></div>
+        </div>
+        <div class="p-3.5 pt-2.5 bg-white border-t border-line safe-bottom shrink-0">
+          <p id="orderHint" class="text-[11px] text-muted text-center mb-2"></p>
+          <button
+            id="orderConfirmBtn"
+            onclick="finishOrderPick(true)"
+            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold"
+          >
+            이 순서대로 추가
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MY COMICS (SESSIONS) ==================== -->
+    <div id="sessionsSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('sessionsSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[85%] flex flex-col translate-y-full border-t border-line">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('sessionsSheet')">
+          <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
+        </div>
+        <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
+          <div>
+            <h2 class="text-[15px] font-bold text-ink">내 만화</h2>
+            <p class="text-[11px] text-muted">이 기기에 저장 · 마지막으로 본 뒤 24시간이 지나면 자동 삭제</p>
+          </div>
+          <button onclick="closeSheet('sessionsSheet')" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="닫기">
+            <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="p-4 overflow-y-auto flex-1 space-y-3">
+          <button
+            onclick="startNewSession()"
+            class="w-full min-h-[50px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold flex items-center justify-center gap-2"
+          >
+            <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
+            <span>새 만화 시작</span>
+          </button>
+          <div id="sessionsList" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- ==================== 5. PAGE MANAGER BOTTOM SHEET (3-Col Grid Reorder / Append / Delete) ==================== -->
     <div id="managerSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
@@ -745,6 +834,10 @@
       activeAbort: null, // AbortController of the in-flight request
       batchPaused: false, // a batch stopped early and can be resumed
       batchPage: null, // page the batch is translating now; the viewer stays where the user is
+      sessionId: null, // current comic ("내 만화" entry), saved to IndexedDB
+      sessionCreatedAt: 0,
+      savedBlobKeys: new Set(), // image keys already stored for the current session
+      sessionSaved: false,
       minGapMs: 0, // spacing between requests; grows after rate-limit (429) errors
       lastRequestAt: 0,
       settings: {
@@ -758,7 +851,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-12';
+    const APP_VERSION = '2026-12-12b';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -845,6 +938,7 @@
       logEvent('error', 'unhandled_rejection', { message: String(e.reason?.message || e.reason).slice(0, 300), stack: String(e.reason?.stack || '').slice(0, 500) });
     });
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && state.sessionId) flushSave(); // iOS may close the page while hidden
       if (state.isBusy) logEvent('info', 'visibility_change', { visibility: document.visibilityState });
       if (state.isBusy && document.visibilityState === 'visible') acquireWakeLock();
     });
@@ -869,6 +963,371 @@
     }
 
     // =========================================================================
+    // SESSIONS ("내 만화"): each comic is kept on this device for 24h after it was last used
+    // =========================================================================
+    const DB_NAME = 'manga_tr_db';
+    const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+    let dbPromise = null;
+    let saveTimer = null;
+    let saveChain = Promise.resolve();
+    let quotaWarned = false;
+    let storageBroken = false; // IndexedDB unavailable: keep working, just don't save
+    let resolveSessionsReady;
+    const sessionsReady = new Promise((r) => { resolveSessionsReady = r; });
+    let listUrls = []; // object URLs for session cover thumbnails
+
+    function openDB() {
+      if (!dbPromise) {
+        dbPromise = new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            db.createObjectStore('sessions', { keyPath: 'id' });
+            db.createObjectStore('blobs'); // key: `${sessionId}|${pageId}|o` (original) or `|t` (translated)
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+      return dbPromise;
+    }
+
+    // Runs `fill(stores, out)` inside one transaction; resolves with `out` once it has committed.
+    async function idbTx(mode, fill) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(['sessions', 'blobs'], mode);
+        const out = {};
+        fill({ sessions: tx.objectStore('sessions'), blobs: tx.objectStore('blobs') }, out);
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('transaction aborted'));
+      });
+    }
+
+    const blobKey = (sessionId, pageId, kind) => `${sessionId}|${pageId}|${kind}`;
+    const sessionBlobRange = (sessionId) => IDBKeyRange.bound(`${sessionId}|`, `${sessionId}|￿`);
+
+    async function listSessions() {
+      const out = await idbTx('readonly', (st, o) => {
+        st.sessions.getAll().onsuccess = (e) => { o.list = e.target.result || []; };
+      });
+      return out.list.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+
+    async function getBlobs(keys) {
+      const out = await idbTx('readonly', (st, o) => {
+        o.blobs = {};
+        keys.forEach((k) => { st.blobs.get(k).onsuccess = (e) => { o.blobs[k] = e.target.result || null; }; });
+      });
+      return out.blobs;
+    }
+
+    async function deleteSessionData(id) {
+      await idbTx('readwrite', (st) => {
+        st.sessions.delete(id);
+        st.blobs.delete(sessionBlobRange(id));
+      });
+    }
+
+    function newSessionIdentity() {
+      state.sessionId = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      state.sessionCreatedAt = Date.now();
+      state.savedBlobKeys = new Set();
+      state.sessionSaved = false;
+    }
+
+    function scheduleSave() {
+      if (!state.sessionId || storageBroken) return;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushSave, 600);
+    }
+
+    function flushSave() {
+      clearTimeout(saveTimer);
+      if (storageBroken) return saveChain;
+      saveChain = saveChain.then(saveSessionNow).catch((err) => {
+        logEvent('error', 'session_save_failed', { name: err?.name, message: String(err?.message || err).slice(0, 200) });
+        if (err?.name === 'QuotaExceededError' && !quotaWarned) {
+          quotaWarned = true;
+          showToast('저장 공간이 부족해서 이 만화를 보관하지 못했어요. 내 만화에서 오래된 것을 지워 주세요.', 'error');
+        }
+      });
+      return saveChain;
+    }
+
+    async function saveSessionNow() {
+      const id = state.sessionId;
+      if (!id) return;
+      if (state.pages.length === 0) {
+        // Nothing to keep: an emptied comic disappears from the list.
+        if (state.sessionSaved) {
+          await deleteSessionData(id);
+          state.sessionSaved = false;
+          state.savedBlobKeys = new Set();
+        }
+        return;
+      }
+      const puts = [];
+      const keep = new Set();
+      for (const p of state.pages) {
+        const ok = blobKey(id, p.id, 'o');
+        keep.add(ok);
+        if (p._savedOrig !== p.file || !state.savedBlobKeys.has(ok)) puts.push({ key: ok, blob: p.file, page: p, kind: 'o' });
+        if (p.translatedBlob) {
+          const tk = blobKey(id, p.id, 't');
+          keep.add(tk);
+          if (p._savedTr !== p.translatedBlob || !state.savedBlobKeys.has(tk)) puts.push({ key: tk, blob: p.translatedBlob, page: p, kind: 't' });
+        }
+      }
+      const deletes = [...state.savedBlobKeys].filter((k) => !keep.has(k));
+      const meta = {
+        id,
+        createdAt: state.sessionCreatedAt,
+        updatedAt: Date.now(),
+        currentIndex: state.currentIndex,
+        batchPaused: state.batchPaused,
+        pages: state.pages.map((p) => ({
+          id: p.id,
+          name: p.name,
+          width: p.width,
+          height: p.height,
+          bubbles: p.bubbles || [],
+          failed: p.failed || null,
+          hasTr: Boolean(p.translatedBlob)
+        }))
+      };
+      await idbTx('readwrite', (st) => {
+        puts.forEach((x) => st.blobs.put(x.blob, x.key));
+        deletes.forEach((k) => st.blobs.delete(k));
+        st.sessions.put(meta);
+      });
+      puts.forEach((x) => {
+        if (x.kind === 'o') x.page._savedOrig = x.blob;
+        else x.page._savedTr = x.blob;
+      });
+      state.savedBlobKeys = keep;
+      state.sessionSaved = true;
+    }
+
+    function releaseCurrentPages() {
+      state.pages.forEach((p) => {
+        URL.revokeObjectURL(p.originalUrl);
+        if (p.translatedUrl) URL.revokeObjectURL(p.translatedUrl);
+      });
+      state.pages = [];
+    }
+
+    async function openSession(id, { silent = false } = {}) {
+      if (state.isBusy) {
+        showToast('번역이 끝나거나 일시정지한 뒤에 다른 만화를 열 수 있어요.');
+        return;
+      }
+      if (id === state.sessionId && state.pages.length) {
+        closeSheet('sessionsSheet');
+        return;
+      }
+      await flushSave();
+      const meta = (await listSessions()).find((x) => x.id === id);
+      if (!meta) return;
+      const keys = [];
+      meta.pages.forEach((pm) => {
+        keys.push(blobKey(id, pm.id, 'o'));
+        if (pm.hasTr) keys.push(blobKey(id, pm.id, 't'));
+      });
+      const blobs = await getBlobs(keys);
+      const pages = [];
+      const saved = new Set();
+      for (const pm of meta.pages) {
+        const orig = blobs[blobKey(id, pm.id, 'o')];
+        if (!orig) continue;
+        saved.add(blobKey(id, pm.id, 'o'));
+        const tr = pm.hasTr ? blobs[blobKey(id, pm.id, 't')] : null;
+        if (tr) saved.add(blobKey(id, pm.id, 't'));
+        pages.push({
+          id: pm.id,
+          name: pm.name,
+          file: orig,
+          originalUrl: URL.createObjectURL(orig),
+          width: pm.width,
+          height: pm.height,
+          bubbles: pm.bubbles || [],
+          failed: pm.failed || null,
+          translatedBlob: tr || null,
+          translatedUrl: tr ? URL.createObjectURL(tr) : null,
+          _savedOrig: orig,
+          _savedTr: tr || null
+        });
+      }
+      releaseCurrentPages();
+      state.pages = pages;
+      state.sessionId = id;
+      state.sessionCreatedAt = meta.createdAt;
+      state.savedBlobKeys = saved;
+      state.sessionSaved = true;
+      state.currentIndex = Math.min(Math.max(0, meta.currentIndex || 0), Math.max(0, pages.length - 1));
+      state.batchPaused = Boolean(meta.batchPaused) && nextBatchTargets().length > 0;
+      logEvent('info', 'session_opened', { id, pages: pages.length, translated: pages.filter((p) => p.translatedUrl).length, auto: silent });
+      closeSheet('sessionsSheet');
+      renderUI();
+      if (!silent) showToast(`${sessionTitle(meta)} 만화를 열었어요.`);
+    }
+
+    async function startNewSession() {
+      if (state.isBusy) {
+        showToast('번역이 끝나거나 일시정지한 뒤에 새 만화를 시작할 수 있어요.');
+        return;
+      }
+      await flushSave();
+      const hadPages = state.pages.length > 0;
+      releaseCurrentPages();
+      state.currentIndex = 0;
+      state.batchPaused = false;
+      newSessionIdentity();
+      logEvent('info', 'session_new', { id: state.sessionId });
+      closeSheet('sessionsSheet');
+      renderUI();
+      renderRecentInline();
+      if (hadPages) showToast('새 만화를 시작해요. 이전 만화는 "내 만화"에 보관돼요.');
+    }
+
+    async function deleteSession(id, btn) {
+      // Two taps to delete, like 전체 비우기.
+      if (btn && btn.dataset.armed !== '1') {
+        btn.dataset.armed = '1';
+        btn.textContent = '삭제?';
+        btn.classList.add('text-red-600', 'border-red-200');
+        setTimeout(() => {
+          if (!btn.isConnected) return;
+          btn.dataset.armed = '';
+          btn.textContent = '삭제';
+          btn.classList.remove('text-red-600', 'border-red-200');
+        }, 3000);
+        return;
+      }
+      if (id === state.sessionId) {
+        if (state.isBusy) {
+          showToast('번역 중인 만화는 지울 수 없어요. 먼저 일시정지해 주세요.');
+          return;
+        }
+        clearTimeout(saveTimer);
+        await saveChain;
+        releaseCurrentPages();
+        state.currentIndex = 0;
+        state.batchPaused = false;
+        newSessionIdentity();
+        renderUI();
+      }
+      await deleteSessionData(id);
+      logEvent('info', 'session_deleted', { id });
+      showToast('만화를 지웠어요.');
+      renderSessionLists();
+    }
+
+    async function purgeExpiredSessions() {
+      const now = Date.now();
+      const expired = (await listSessions()).filter((x) => x.id !== state.sessionId && now - x.updatedAt > SESSION_TTL_MS);
+      for (const x of expired) await deleteSessionData(x.id);
+      if (expired.length) logEvent('info', 'sessions_purged', { count: expired.length });
+    }
+
+    function sessionTitle(meta) {
+      const d = new Date(meta.createdAt);
+      return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function relativeTime(ts) {
+      const min = Math.floor((Date.now() - ts) / 60000);
+      if (min < 1) return '방금';
+      if (min < 60) return `${min}분 전`;
+      return `${Math.floor(min / 60)}시간 전`;
+    }
+
+    async function buildSessionCards(limit) {
+      await flushSave();
+      let list = await listSessions();
+      if (limit) list = list.filter((x) => x.id !== state.sessionId || state.pages.length).slice(0, limit);
+      const coverKeys = list.map((m) => {
+        const first = m.pages[0];
+        return first ? blobKey(m.id, first.id, first.hasTr ? 't' : 'o') : null;
+      });
+      const blobs = await getBlobs(coverKeys.filter(Boolean));
+      return list.map((m, i) => {
+        const blob = coverKeys[i] ? blobs[coverKeys[i]] : null;
+        const url = blob ? URL.createObjectURL(blob) : '';
+        if (url) listUrls.push(url);
+        const translated = m.pages.filter((p) => p.hasTr).length;
+        const hoursLeft = Math.max(1, Math.ceil((m.updatedAt + SESSION_TTL_MS - Date.now()) / 3600000));
+        const isCurrent = m.id === state.sessionId && state.pages.length > 0;
+        return `
+          <div class="session-card bg-white rounded-xl border ${isCurrent ? 'border-ink' : 'border-line'} p-2 flex items-center gap-3 active:bg-zinc-50" data-id="${m.id}" onclick="openSession('${m.id}')">
+            <div class="w-12 h-16 rounded-md overflow-hidden bg-paper border border-line shrink-0">
+              ${url ? `<img src="${url}" alt="" class="w-full h-full object-cover" />` : ''}
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-[13px] font-bold text-ink truncate">${sessionTitle(m)}${isCurrent ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-ink text-white text-[10px] align-middle">보는 중</span>' : ''}</p>
+              <p class="text-[12px] text-muted mt-0.5">${m.pages.length}장 · 번역 ${translated}장</p>
+              <p class="text-[11px] text-muted mt-0.5">${relativeTime(m.updatedAt)} · ${isCurrent ? '보는 동안 보관' : `${hoursLeft}시간 뒤 삭제`}</p>
+            </div>
+            <button type="button" class="h-8 px-2.5 rounded-lg bg-white border border-line text-muted text-[12px] font-semibold shrink-0"
+              onclick="event.stopPropagation(); deleteSession('${m.id}', this)">삭제</button>
+          </div>`;
+      });
+    }
+
+    async function renderSessionLists() {
+      try {
+        listUrls.forEach((u) => URL.revokeObjectURL(u));
+        listUrls = [];
+        const all = await buildSessionCards(0);
+        document.getElementById('sessionsList').innerHTML = all.length
+          ? all.join('')
+          : '<p class="text-[12px] text-muted text-center py-6">아직 저장된 만화가 없어요.</p>';
+        await renderRecentInline(true);
+      } catch (err) {
+        logEvent('error', 'session_list_failed', { message: String(err?.message || err).slice(0, 200) });
+      }
+    }
+
+    async function renderRecentInline(keepUrls = false) {
+      try {
+        if (!keepUrls) {
+          // cover URLs are shared with the sheet list; only rebuild them when called on its own
+          listUrls.forEach((u) => URL.revokeObjectURL(u));
+          listUrls = [];
+        }
+        const cards = state.pages.length ? [] : await buildSessionCards(3);
+        document.getElementById('recentInline').classList.toggle('hidden', cards.length === 0);
+        document.getElementById('recentInlineList').innerHTML = cards.join('');
+      } catch (err) {
+        logEvent('error', 'session_list_failed', { message: String(err?.message || err).slice(0, 200) });
+      }
+    }
+
+    function openSessionsSheet() {
+      openSheet('sessionsSheet');
+      renderSessionLists();
+    }
+
+    async function initSessions() {
+      try {
+        await purgeExpiredSessions();
+        const list = await listSessions();
+        if (list.length && state.pages.length === 0) {
+          await openSession(list[0].id, { silent: true });
+        } else {
+          newSessionIdentity();
+        }
+      } catch (err) {
+        logEvent('error', 'session_init_failed', { message: String(err?.message || err).slice(0, 200) });
+        storageBroken = true;
+        if (!state.sessionId) newSessionIdentity();
+      }
+      resolveSessionsReady();
+      renderRecentInline();
+    }
+
+    // =========================================================================
     // INITIALIZATION
     // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
@@ -883,6 +1342,7 @@
       setupKeyboardNavigation();
       renderSettingsUI();
       renderUI();
+      initSessions();
     });
 
     function loadSettings() {
@@ -981,9 +1441,8 @@
       });
     }
 
-    // iOS's photo picker does not hand files over in the order they were tapped.
-    // Screenshots/photos are numbered as they are taken (IMG_0123...), so sort by that number,
-    // falling back to the file time, and keep the given order when neither tells them apart.
+    // Starting order for the order picker: photo number (IMG_0123...) = the order they were taken,
+    // falling back to the file time, and keeping the given order when neither tells them apart.
     function sortPickedFiles(files) {
       const names = files.map((f) => f.name || '');
       const namesUsable = names.every((n) => /\d/.test(n)) && new Set(names).size === names.length;
@@ -999,7 +1458,113 @@
         sortedBy = 'time';
         indexed.sort((a, b) => a.f.lastModified - b.f.lastModified || a.i - b.i);
       }
-      return { sorted: indexed.map((x) => x.f), sortedBy, changed: indexed.some((x, pos) => x.i !== pos) };
+      return { sorted: indexed.map((x) => x.f), sortedBy };
+    }
+
+    // =========================================================================
+    // ORDER PICKER: tap photos in reading order (numbers 1, 2, 3 ...)
+    // =========================================================================
+    let orderPick = null; // { files, urls, display: [fileIdx], taps: [fileIdx], reversed, resolve }
+
+    function pickOrder(files) {
+      return new Promise((resolve) => {
+        orderPick = {
+          files,
+          urls: files.map((f) => URL.createObjectURL(f)),
+          display: files.map((_, i) => i),
+          taps: [],
+          reversed: false,
+          resolve
+        };
+        renderOrderGrid();
+        openSheet('orderSheet');
+      });
+    }
+
+    function renderOrderGrid() {
+      if (!orderPick) return;
+      const grid = document.getElementById('orderGrid');
+      grid.innerHTML = orderPick.display.map((i) => `
+        <button type="button" data-file="${i}" onclick="toggleOrderTap(${i})"
+          class="order-card relative aspect-[3/4] rounded-lg overflow-hidden bg-white border border-line">
+          <img src="${orderPick.urls[i]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover pointer-events-none" />
+          <span class="order-dim hidden absolute inset-0 bg-black/45"></span>
+          <span class="order-num hidden absolute top-1.5 left-1.5 min-w-[26px] h-[26px] px-1.5 rounded-full bg-ink text-white text-[13px] font-bold flex items-center justify-center ring-2 ring-white tabular-nums"></span>
+        </button>`).join('');
+      renderOrderBadges();
+    }
+
+    function renderOrderBadges() {
+      if (!orderPick) return;
+      const { taps, files } = orderPick;
+      document.querySelectorAll('#orderGrid .order-card').forEach((card) => {
+        const n = taps.indexOf(Number(card.dataset.file)) + 1;
+        card.querySelector('.order-num').textContent = n ? String(n) : '';
+        card.querySelector('.order-num').classList.toggle('hidden', !n);
+        card.querySelector('.order-dim').classList.toggle('hidden', !n);
+        card.classList.toggle('border-ink', Boolean(n));
+      });
+      const total = files.length;
+      const btn = document.getElementById('orderConfirmBtn');
+      const hint = document.getElementById('orderHint');
+      if (taps.length === 0) {
+        btn.textContent = `보이는 순서대로 ${total}장 추가`;
+        hint.textContent = '탭하지 않으면 지금 보이는 순서대로 추가돼요.';
+      } else if (taps.length < total) {
+        btn.textContent = `${total}장 추가 (탭한 ${taps.length}장 먼저)`;
+        hint.textContent = `${taps.length} / ${total}장 선택됨 · 나머지는 보이는 순서대로 뒤에 붙어요.`;
+      } else {
+        btn.textContent = `탭한 순서대로 ${total}장 추가`;
+        hint.textContent = '모두 선택했어요.';
+      }
+    }
+
+    function toggleOrderTap(i) {
+      if (!orderPick) return;
+      const k = orderPick.taps.indexOf(i);
+      if (k === -1) orderPick.taps.push(i);
+      else orderPick.taps.splice(k, 1);
+      renderOrderBadges();
+    }
+
+    function undoOrderTap() {
+      if (!orderPick) return;
+      orderPick.taps.pop();
+      renderOrderBadges();
+    }
+
+    function clearOrderTaps() {
+      if (!orderPick) return;
+      orderPick.taps = [];
+      renderOrderBadges();
+    }
+
+    function reverseOrderDisplay() {
+      if (!orderPick) return;
+      orderPick.display.reverse();
+      orderPick.reversed = !orderPick.reversed;
+      renderOrderGrid();
+    }
+
+    function finishOrderPick(confirmed) {
+      if (!orderPick) return;
+      const { files, urls, display, taps, reversed, resolve } = orderPick;
+      orderPick = null;
+      closeSheet('orderSheet');
+      setTimeout(() => {
+        urls.forEach((u) => URL.revokeObjectURL(u));
+        document.getElementById('orderGrid').innerHTML = '';
+      }, 300);
+      if (!confirmed) {
+        resolve(null);
+        return;
+      }
+      const rest = display.filter((i) => !taps.includes(i));
+      resolve({
+        files: [...taps, ...rest].map((i) => files[i]),
+        mode: taps.length === 0 ? 'shown' : rest.length ? 'partial' : 'tapped',
+        reversed
+      });
     }
 
     async function addImageFiles(files) {
@@ -1008,11 +1573,27 @@
         showToast('이미지 파일만 불러올 수 있습니다.', 'error');
         return;
       }
-      const { sorted: imageFiles, sortedBy, changed } = sortPickedFiles(picked);
+      await sessionsReady;
+      const { sorted, sortedBy } = sortPickedFiles(picked);
+      // Safari's photo picker doesn't tell web pages the tap order (only native apps can ask for it),
+      // so with several photos the user taps them in reading order here.
+      let imageFiles = sorted;
+      let orderMode = 'single';
+      let reversed = false;
+      if (sorted.length > 1) {
+        const picked2 = await pickOrder(sorted);
+        if (!picked2) {
+          logEvent('info', 'files_add_cancelled', { count: picked.length });
+          showToast('사진 추가를 취소했어요.');
+          return;
+        }
+        ({ files: imageFiles, mode: orderMode, reversed } = picked2);
+      }
       logEvent('info', 'files_added', {
         count: picked.length,
         sortedBy,
-        reordered: changed,
+        orderMode,
+        reversed,
         pickerOrder: picked.map((f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified })),
         finalOrder: imageFiles.map((f) => f.name)
       });
@@ -1051,9 +1632,7 @@
       if (!document.getElementById('managerSheet').classList.contains('hidden')) {
         renderManagerGrid();
       }
-      showToast(changed
-        ? `${imageFiles.length}장 추가 · 찍은 순서대로 정렬했어요`
-        : `${imageFiles.length}장 추가되었습니다.`);
+      showToast(`${imageFiles.length}장 추가되었습니다.`);
     }
 
     function loadImageDimensions(url) {
@@ -1718,6 +2297,7 @@
     function renderUI() {
       const total = state.pages.length;
       const page = getCurrentPage();
+      scheduleSave();
 
       // Header & Empty vs Viewer
       document.getElementById('emptyState').classList.toggle('hidden', total > 0);
@@ -1728,6 +2308,7 @@
 
       if (total === 0 || !page) {
         if (state.isFullscreen) closeFullscreen();
+        if (state.sessionId) renderRecentInline();
         lucide.createIcons();
         return;
       }
