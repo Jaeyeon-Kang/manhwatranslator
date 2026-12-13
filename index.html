@@ -197,6 +197,14 @@
           </div>
         </div>
 
+        <div id="boardInline" class="hidden w-full mt-5">
+          <div class="flex items-baseline justify-between mb-2 px-0.5">
+            <p class="text-[13px] font-bold text-ink">친구들 한마디</p>
+            <button onclick="openBoard()" class="text-[11px] text-muted underline underline-offset-2">전체 보기</button>
+          </div>
+          <div id="boardInlineList" class="space-y-1.5"></div>
+        </div>
+
         <div id="recentInline" class="hidden w-full mt-5">
           <div class="flex items-baseline justify-between mb-2 px-0.5">
             <p class="text-[13px] font-bold text-ink">최근 만화</p>
@@ -463,8 +471,12 @@
             </button>
           </div>
           <p class="text-[12px] text-muted leading-relaxed">
-            이상한 번역, 버그, 이런 기능 있었으면, 칭찬, 욕 전부 받아요. 개발자가 한 줄도 빠짐없이 직접 읽어요.
+            이상한 번역, 버그, 이런 기능 있었으면, 칭찬, 욕 전부 받아요. 남긴 말은 이 앱 쓰는 친구들 모두에게 보여요.
           </p>
+          <div id="feedbackRecentWrap" class="hidden">
+            <p class="text-[11px] font-bold text-ink mb-1.5">친구들이 남긴 한마디</p>
+            <div id="feedbackRecent" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+          </div>
           <input
             id="feedbackName"
             type="text"
@@ -487,43 +499,46 @@
               class="flex-1 h-11 rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold flex items-center justify-center gap-1.5"
             >
               <i data-lucide="send" stroke-width="1.75" class="w-4 h-4"></i>
-              <span>개발자에게 보내기</span>
+              <span>한마디 남기기</span>
             </button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- ==================== DEVELOPER INBOX ==================== -->
-    <div id="inboxSheet" class="hidden absolute inset-0 z-[60] flex flex-col justify-end">
-      <div onclick="closeSheet('inboxSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+    <!-- ==================== FRIENDS' BOARD (친구들 한마디) ==================== -->
+    <div id="boardSheet" class="hidden absolute inset-0 z-[55] flex flex-col justify-end">
+      <div onclick="closeSheet('boardSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
       <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[90%] flex flex-col translate-y-full border-t border-line">
-        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('inboxSheet')">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('boardSheet')">
           <div class="w-9 h-1 rounded-full bg-zinc-300"></div>
         </div>
         <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
           <div>
-            <h2 class="text-[15px] font-bold text-ink">메시지함</h2>
-            <p id="inboxSubtitle" class="text-[11px] text-muted">친구들이 보낸 메시지 (최근 200개)</p>
+            <h2 class="text-[15px] font-bold text-ink">친구들 한마디</h2>
+            <p id="boardSubtitle" class="text-[11px] text-muted">이 앱 쓰는 친구들이 남긴 말</p>
           </div>
           <div class="flex items-center gap-2">
-            <button onclick="loadInbox()" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="새로고침">
+            <button onclick="loadBoard()" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="새로고침">
               <i data-lucide="refresh-cw" stroke-width="1.75" class="w-4 h-4"></i>
             </button>
-            <button onclick="closeSheet('inboxSheet')" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="닫기">
+            <button onclick="closeSheet('boardSheet')" class="w-8 h-8 rounded-lg bg-white border border-line text-ink flex items-center justify-center" aria-label="닫기">
               <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
             </button>
           </div>
         </div>
         <div class="p-4 overflow-y-auto flex-1">
-          <div id="inboxLogin" class="hidden space-y-2">
-            <p class="text-[12px] text-muted">Vercel에 넣은 ADMIN_PASSWORD를 입력하세요. 이 기기에 기억해 둘게요.</p>
-            <input id="inboxPassword" type="password" placeholder="비밀번호"
-              class="w-full h-11 px-3 rounded-xl bg-white border border-line text-[14px] text-ink outline-none focus:border-ink" />
-            <button onclick="submitInboxPassword()" class="w-full h-11 rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold">열기</button>
-          </div>
-          <p id="inboxStatus" class="hidden text-[12px] text-muted text-center py-6"></p>
-          <div id="inboxList" class="space-y-2"></div>
+          <p id="boardStatus" class="hidden text-[12px] text-muted text-center py-6"></p>
+          <div id="boardList" class="space-y-2"></div>
+        </div>
+        <div class="p-3.5 pt-2.5 bg-white border-t border-line safe-bottom shrink-0">
+          <button
+            onclick="openFeedbackSheet('board')"
+            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold flex items-center justify-center gap-1.5"
+          >
+            <i data-lucide="message-circle-heart" stroke-width="1.75" class="w-4 h-4"></i>
+            <span>나도 한마디</span>
+          </button>
         </div>
       </div>
     </div>
@@ -722,13 +737,12 @@
           <!-- Message to the developer -->
           <div class="bg-white rounded-xl border border-line p-3.5 space-y-2">
             <button
-              onclick="openFeedbackSheet('settings')"
+              onclick="openBoard()"
               class="w-full h-10 rounded-lg bg-ink active:bg-zinc-800 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5"
             >
               <i data-lucide="message-circle-heart" stroke-width="1.75" class="w-4 h-4"></i>
-              <span>개발자에게 메시지 보내기</span>
+              <span>친구들 한마디 보기 · 남기기</span>
             </button>
-            <button onclick="openInbox()" class="w-full text-[11px] text-muted underline underline-offset-2 py-1">메시지함 (개발자용)</button>
           </div>
 
           <!-- Diagnostic log -->
@@ -869,8 +883,8 @@
       MODEL: 'manga_tr_model',
       TONE: 'manga_tr_tone',
       FONT_SCALE: 'manga_tr_font_scale',
-      FEEDBACK_PROMPT_AT: 'manga_tr_feedback_prompt_at', // last time the "message the developer" popup showed
-      ADMIN_PASSWORD: 'manga_tr_admin_pw'
+      FEEDBACK_PROMPT_AT: 'manga_tr_feedback_prompt_at', // last time the "leave a message" popup showed
+      BOARD_SEEN_AT: 'manga_tr_board_seen_at' // newest board message this device has shown
     };
 
     const state = {
@@ -905,7 +919,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-14';
+    const APP_VERSION = '2026-12-14b';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -1382,7 +1396,7 @@
     }
 
     // =========================================================================
-    // MESSAGE TO THE DEVELOPER (+ developer inbox)
+    // FRIENDS' BOARD: "leave a message" popup + messages shown to everyone
     // =========================================================================
     const FEEDBACK_PROMPT_EVERY_MS = 24 * 60 * 60 * 1000;
 
@@ -1399,7 +1413,9 @@
 
     function openFeedbackSheet(source) {
       logEvent('info', 'feedback_open', { source });
+      renderBoardEverywhere();
       openSheet('feedbackSheet');
+      loadBoard();
     }
 
     function closeFeedbackSheet() {
@@ -1414,7 +1430,7 @@
       const btn = document.getElementById('feedbackSendBtn');
       const message = messageEl.value.trim();
       if (!message) {
-        showToast('하고 싶은 말을 한 줄이라도 적어 주세요.');
+        showToast('한 줄이라도 적어 주세요.');
         messageEl.focus();
         return;
       }
@@ -1429,13 +1445,14 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           logEvent('error', 'feedback_send_failed', { status: res.status, code: data.code });
-          showToast(data.error || '메시지를 보내지 못했어요. 잠시 후 다시 시도해 주세요.', 'error');
+          showToast(data.error || '한마디를 남기지 못했어요. 잠시 후 다시 시도해 주세요.', 'error');
           return;
         }
         logEvent('info', 'feedback_sent', { length: message.length, named: Boolean(nameEl.value.trim()) });
         messageEl.value = '';
         closeFeedbackSheet();
-        showToast('보냈어요! 개발자가 곧 읽을 거예요.');
+        showToast('남겼어요! 친구들 화면에도 떠요.');
+        loadBoard().then(markBoardSeen);
       } catch (err) {
         logEvent('error', 'feedback_send_failed', { message: String(err?.message || err).slice(0, 200) });
         showToast('인터넷 연결을 확인하고 다시 보내 주세요.', 'error');
@@ -1445,64 +1462,82 @@
       }
     }
 
-    function openInbox() {
-      openSheet('inboxSheet');
-      loadInbox();
-    }
+    let boardMessages = [];
+    let boardStorage = '';
 
-    function submitInboxPassword() {
-      const pw = document.getElementById('inboxPassword').value;
-      if (!pw) return;
-      try { localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, pw); } catch (_) {}
-      loadInbox();
-    }
-
-    function setInboxView(view, text = '') {
-      document.getElementById('inboxLogin').classList.toggle('hidden', view !== 'login');
-      const status = document.getElementById('inboxStatus');
-      status.classList.toggle('hidden', !text);
-      status.textContent = text;
-      if (view !== 'list') document.getElementById('inboxList').innerHTML = '';
-    }
-
-    async function loadInbox() {
-      let pw = '';
-      try { pw = localStorage.getItem(STORAGE_KEYS.ADMIN_PASSWORD) || ''; } catch (_) {}
-      if (!pw) {
-        setInboxView('login');
-        return;
+    function boardCard(m, compact = false) {
+      const when = new Date(m.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      if (compact) {
+        return `<div class="bg-white rounded-lg border border-line px-2.5 py-1.5 text-[12px] text-ink break-words">
+          <span class="font-bold">${escapeHtml(m.name || '익명')}</span>
+          <span class="text-muted"> · </span>${escapeHtml(m.message)}</div>`;
       }
-      setInboxView('loading', '불러오는 중...');
+      return `<div class="bg-white rounded-xl border border-line p-3">
+          <div class="flex items-baseline justify-between gap-2">
+            <p class="text-[13px] font-bold text-ink truncate">${escapeHtml(m.name || '익명')}</p>
+            <p class="text-[11px] text-muted shrink-0">${escapeHtml(when)}</p>
+          </div>
+          <p class="text-[13px] text-ink mt-1 whitespace-pre-wrap break-words">${escapeHtml(m.message)}</p>
+        </div>`;
+    }
+
+    function renderBoardEverywhere() {
+      const recent = boardMessages.slice(0, 5);
+      document.getElementById('feedbackRecentWrap').classList.toggle('hidden', recent.length === 0);
+      document.getElementById('feedbackRecent').innerHTML = recent.map((m) => boardCard(m, true)).join('');
+      const inline = boardMessages.slice(0, 3);
+      document.getElementById('boardInline').classList.toggle('hidden', inline.length === 0);
+      document.getElementById('boardInlineList').innerHTML = inline.map((m) => boardCard(m, true)).join('');
+      document.getElementById('boardSubtitle').textContent = boardStorage === 'temporary'
+        ? `${boardMessages.length}개 · 남긴 뒤 12시간 동안 보여요`
+        : `${boardMessages.length}개 · 이 앱 쓰는 친구들이 남긴 말`;
+      const list = document.getElementById('boardList');
+      const status = document.getElementById('boardStatus');
+      list.innerHTML = boardMessages.map((m) => boardCard(m)).join('');
+      status.classList.toggle('hidden', boardMessages.length > 0);
+      if (!boardMessages.length) status.textContent = '아직 아무도 안 남겼어요. 첫 한마디의 주인공이 되어 보세요.';
+    }
+
+    async function loadBoard() {
       try {
-        const res = await fetch('/api/feedback', { headers: { 'x-admin-password': pw } });
+        const res = await fetch('/api/feedback', { cache: 'no-store' });
         const data = await res.json().catch(() => ({}));
-        if (res.status === 401) {
-          try { localStorage.removeItem(STORAGE_KEYS.ADMIN_PASSWORD); } catch (_) {}
-          setInboxView('login', '비밀번호가 맞지 않아요.');
-          return;
-        }
-        if (!res.ok) {
-          setInboxView('error', data.error || '메시지를 불러오지 못했어요.');
-          return;
-        }
-        const messages = Array.isArray(data.messages) ? data.messages : [];
-        document.getElementById('inboxSubtitle').textContent = `친구들이 보낸 메시지 ${messages.length}개 (최근 200개까지)`;
-        if (!messages.length) {
-          setInboxView('list', '아직 받은 메시지가 없어요.');
-          return;
-        }
-        setInboxView('list');
-        document.getElementById('inboxList').innerHTML = messages.map((m) => `
-          <div class="bg-white rounded-xl border border-line p-3">
-            <div class="flex items-baseline justify-between gap-2">
-              <p class="text-[13px] font-bold text-ink truncate">${escapeHtml(m.name || '익명')}</p>
-              <p class="text-[11px] text-muted shrink-0">${escapeHtml(new Date(m.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</p>
-            </div>
-            <p class="text-[13px] text-ink mt-1 whitespace-pre-wrap break-words">${escapeHtml(m.message)}</p>
-          </div>`).join('');
+        if (!res.ok) throw new Error(data.code || `HTTP ${res.status}`);
+        boardMessages = Array.isArray(data.messages) ? data.messages : [];
+        boardStorage = data.storage || '';
+        renderBoardEverywhere();
+        return true;
       } catch (err) {
-        setInboxView('error', '인터넷 연결을 확인해 주세요.');
+        logEvent('warn', 'board_load_failed', { message: String(err?.message || err).slice(0, 200) });
+        return false;
       }
+    }
+
+    function markBoardSeen() {
+      const newest = boardMessages[0];
+      if (newest) {
+        try { localStorage.setItem(STORAGE_KEYS.BOARD_SEEN_AT, newest.t); } catch (_) {}
+      }
+    }
+
+    function openBoard() {
+      renderBoardEverywhere();
+      openSheet('boardSheet');
+      loadBoard().then(markBoardSeen);
+    }
+
+    // On start: fetch the board and pop a toast if a friend left something new since last time.
+    async function initBoard() {
+      if (!(await loadBoard()) || !boardMessages.length) return;
+      let seen = '';
+      try { seen = localStorage.getItem(STORAGE_KEYS.BOARD_SEEN_AT) || ''; } catch (_) {}
+      const fresh = boardMessages.filter((m) => !seen || m.t > seen);
+      if (seen && fresh.length) {
+        const m = fresh[0];
+        const snippet = m.message.length > 40 ? `${m.message.slice(0, 40)}…` : m.message;
+        showToast(`새 한마디${fresh.length > 1 ? ` ${fresh.length}개` : ''} · ${m.name || '익명'}: ${snippet}`);
+      }
+      markBoardSeen();
     }
 
     // =========================================================================
@@ -1521,6 +1556,7 @@
       renderSettingsUI();
       renderUI();
       initSessions();
+      initBoard();
     });
 
     function loadSettings() {
