@@ -197,6 +197,14 @@
           </div>
         </div>
 
+        <button
+          onclick="pasteImagesFromClipboard()"
+          class="mt-2.5 w-full py-3 px-4 rounded-xl bg-white border border-line active:bg-zinc-100 text-ink text-[14px] font-semibold flex items-center justify-center gap-2"
+        >
+          <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-4 h-4"></i>
+          <span>복사한 사진 붙여넣기</span>
+        </button>
+
         <div id="recentInline" class="hidden w-full mt-5">
           <div class="flex items-baseline justify-between mb-2 px-0.5">
             <p class="text-[13px] font-bold text-ink">최근 만화</p>
@@ -516,6 +524,13 @@
             <span>사진 추가</span>
           </button>
           <button
+            onclick="pasteImagesFromClipboard()"
+            class="flex-1 min-h-[46px] rounded-xl bg-paper border border-line active:bg-zinc-200 text-ink text-[14px] font-semibold flex items-center justify-center gap-1.5"
+          >
+            <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-4 h-4"></i>
+            <span>붙여넣기</span>
+          </button>
+          <button
             onclick="closeSheet('managerSheet')"
             class="flex-1 min-h-[46px] rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold"
           >
@@ -808,7 +823,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-14c';
+    const APP_VERSION = '2026-12-14d';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -1293,6 +1308,7 @@
       lucide.createIcons();
       setupFileInput();
       setupFileDragDrop();
+      setupPaste();
       setupViewerGestures();
       setupFullscreenGestures();
       setupTouchSlider();
@@ -1364,6 +1380,67 @@
         if (files.length > 0) {
           await addImageFiles(files);
         }
+      });
+    }
+
+    // ---------- Paste copied images (e.g. long-press a photo → 복사, then 붙여넣기 here) ----------
+    function clipboardBlobToFile(blob, index) {
+      const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      return new File([blob], `pasted_${Date.now()}_${index + 1}.${ext}`, { type: blob.type, lastModified: Date.now() });
+    }
+
+    // Button: reads the clipboard directly. On iPhone a small "붙여넣기" bubble appears; tapping it allows the read.
+    // Several copied photos arrive as several items, in the order they were copied.
+    async function pasteImagesFromClipboard() {
+      if (state.isBusy) {
+        showToast('번역이 끝나거나 일시정지한 뒤에 붙여넣을 수 있어요.');
+        return;
+      }
+      if (!navigator.clipboard?.read) {
+        showToast('이 브라우저는 붙여넣기 버튼을 지원하지 않아요. "사진 선택"을 이용해 주세요.', 'error');
+        return;
+      }
+      let items;
+      try {
+        items = await navigator.clipboard.read();
+      } catch (err) {
+        logEvent('info', 'paste_denied', { name: err?.name, message: String(err?.message || err).slice(0, 200) });
+        showToast('붙여넣기를 취소했어요.');
+        return;
+      }
+      const files = [];
+      const types = [];
+      for (const item of items) {
+        types.push(item.types.join('|'));
+        const type = item.types.find((t) => t === 'image/png') || item.types.find((t) => t.startsWith('image/'));
+        if (!type) continue;
+        try {
+          files.push(clipboardBlobToFile(await item.getType(type), files.length));
+        } catch (err) {
+          logEvent('warn', 'paste_item_failed', { type, message: String(err?.message || err).slice(0, 200) });
+        }
+      }
+      logEvent('info', 'paste_read', { items: items.length, images: files.length, types });
+      if (!files.length) {
+        showToast('복사된 사진이 없어요. 사진을 길게 눌러 "복사"한 뒤 다시 눌러 주세요.', 'error');
+        return;
+      }
+      await addImageFiles(files);
+    }
+
+    // Keyboard paste (Cmd/Ctrl+V on a computer or iPad keyboard). Text boxes keep their normal paste.
+    function setupPaste() {
+      document.addEventListener('paste', async (e) => {
+        if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+        const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
+        if (!files.length) return;
+        e.preventDefault();
+        if (state.isBusy) {
+          showToast('번역이 끝나거나 일시정지한 뒤에 붙여넣을 수 있어요.');
+          return;
+        }
+        logEvent('info', 'paste_event', { images: files.length });
+        await addImageFiles(files.map((f, i) => (f.name ? f : clipboardBlobToFile(f, i))));
       });
     }
 
