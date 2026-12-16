@@ -677,8 +677,8 @@
           <div class="w-9 h-1 rounded-full bg-ink/20"></div>
         </div>
 
-        <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
-          <div>
+        <div class="px-4 py-2.5 flex items-center justify-between gap-3 border-b border-line shrink-0">
+          <div class="min-w-0">
             <h2 class="text-[15px] font-bold text-ink">페이지 정리</h2>
             <p class="text-[11px] text-muted">길게 누른 채 끌면 순서를 바꿀 수 있습니다</p>
           </div>
@@ -686,7 +686,7 @@
             <button
               id="clearAllBtn"
               onclick="handleClearAllClick()"
-              class="h-8 px-2.5 rounded-lg bg-surface text-muted active:text-red-600 text-[12px] font-semibold transition-colors"
+              class="h-8 px-2.5 shrink-0 whitespace-nowrap rounded-lg bg-surface text-muted active:text-red-600 text-[12px] font-semibold transition-colors"
             >
               모두 삭제
             </button>
@@ -1071,11 +1071,12 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-16h';
+    const APP_VERSION = '2026-12-16i';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
       { date: '2026-12-16', items: [
+        "'모두 삭제' 확인 버튼의 글자가 버튼 밖으로 넘치던 문제를 수정했습니다.",
         '새 버전이 나오면 앱으로 돌아올 때 자동으로 적용됩니다.',
         '설정에 업데이트 내역을 추가했습니다.',
         '화면을 흰 바탕과 검은 버튼으로 단순하게 바꿨습니다. 다크 모드도 지원합니다.',
@@ -2867,11 +2868,11 @@
       const btn = document.getElementById('clearAllBtn');
       if (!btn) return;
       if (state.clearConfirmPending) {
-        btn.textContent = '한 번 더 누르면 모두 삭제됩니다';
-        btn.className = 'h-8 px-2.5 rounded-lg bg-red-600 text-white text-[12px] font-semibold transition-colors';
+        btn.textContent = '모두 삭제할까요?';
+        btn.className = 'h-8 px-2.5 shrink-0 whitespace-nowrap rounded-lg bg-red-600 text-white text-[12px] font-semibold transition-colors';
       } else {
         btn.textContent = '모두 삭제';
-        btn.className = 'h-8 px-2.5 rounded-lg bg-surface text-muted active:text-red-600 text-[12px] font-semibold transition-colors';
+        btn.className = 'h-8 px-2.5 shrink-0 whitespace-nowrap rounded-lg bg-surface text-muted active:text-red-600 text-[12px] font-semibold transition-colors';
       }
     }
 
