@@ -788,6 +788,18 @@
             <i data-lucide="chevron-right" stroke-width="1.75" class="w-4 h-4 text-muted shrink-0" aria-hidden="true"></i>
           </button>
 
+          <details id="changelogCard" class="bg-surface rounded-xl">
+            <summary class="min-h-[52px] px-3.5 flex items-center gap-3 cursor-pointer select-none list-none">
+              <i data-lucide="history" stroke-width="1.75" class="w-5 h-5 text-ink shrink-0" aria-hidden="true"></i>
+              <span class="min-w-0 flex-1">
+                <span class="block text-[14px] font-semibold text-ink">업데이트 내역</span>
+                <span id="appVersionText" class="block text-[12px] text-muted"></span>
+              </span>
+              <i data-lucide="chevron-down" stroke-width="1.75" class="w-4 h-4 text-muted shrink-0" aria-hidden="true"></i>
+            </summary>
+            <div id="changelogList" class="px-3.5 pb-3.5 space-y-3"></div>
+          </details>
+
           <!-- Auto / manual translation -->
           <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
             <label class="text-[12px] font-bold text-ink">번역 시작</label>
@@ -1059,7 +1071,69 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-16g';
+    const APP_VERSION = '2026-12-16h';
+
+    // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
+    const CHANGELOG = [
+      { date: '2026-12-16', items: [
+        '새 버전이 나오면 앱으로 돌아올 때 자동으로 적용됩니다.',
+        '설정에 업데이트 내역을 추가했습니다.',
+        '화면을 흰 바탕과 검은 버튼으로 단순하게 바꿨습니다. 다크 모드도 지원합니다.',
+        '처음 사용하는 분께만 안내가 표시됩니다. 설정 > 처음 안내 보기에서 다시 볼 수 있습니다.',
+        '사진을 추가하면 자동으로 번역합니다. 설정에서 수동으로 바꿀 수 있습니다.',
+        '붙여넣기를 찾기 쉽게 바꿨고, 여러 장을 이어서 붙여넣을 수 있습니다.',
+        '번역본을 한 번에 모두 저장할 수 있습니다. 페이지를 삭제한 직후에는 실행 취소할 수 있습니다.',
+      ] },
+      { date: '2026-12-14', items: [
+        '다른 앱에서 복사한 그림을 붙여넣어 추가할 수 있습니다.',
+      ] },
+      { date: '2026-12-12', items: [
+        '사진을 선택한 순서대로 추가됩니다.',
+        "'내 만화'에서 새 만화를 시작하고, 24시간 동안 이전 만화를 다시 볼 수 있습니다.",
+      ] },
+      { date: '2026-12-11', items: [
+        '번역을 일시정지하고 남은 장부터 이어서 할 수 있습니다.',
+        '연결이 끊기거나 한도에 걸리면 잠시 기다렸다가 자동으로 다시 시도합니다.',
+        '뒤 페이지를 번역하는 동안 보던 페이지가 바뀌지 않습니다.',
+        '전체화면에서 두 손가락으로 확대할 수 있습니다.',
+        '문제가 생기면 설정에서 기록을 복사해 보낼 수 있습니다.',
+      ] },
+    ];
+
+    function renderChangelog() {
+      document.getElementById('appVersionText').textContent = `현재 버전 ${APP_VERSION}`;
+      document.getElementById('changelogList').innerHTML = CHANGELOG.map((e) => `
+        <div>
+          <p class="text-[12px] font-bold text-ink">${e.date}</p>
+          <ul class="mt-1 space-y-1 text-[12px] text-muted leading-relaxed list-disc pl-4">
+            ${e.items.map((t) => `<li>${t}</li>`).join('')}
+          </ul>
+        </div>`).join('');
+    }
+
+    // iPhone home-screen apps keep the old page in memory until fully closed.
+    // When the app comes back, look for a newer version and reload if nothing is translating.
+    let lastUpdateCheck = 0;
+    async function checkForUpdate() {
+      if (Date.now() - lastUpdateCheck < 30000) return;
+      lastUpdateCheck = Date.now();
+      try {
+        const res = await fetch(`${location.pathname}?v=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const latest = (await res.text()).match(/const APP_VERSION = '([^']+)'/)?.[1];
+        if (!latest || latest === APP_VERSION || state.isBusy) return;
+        logEvent('info', 'update_reload', { from: APP_VERSION, to: latest });
+        if (state.sessionId) await flushSave();
+        location.reload();
+      } catch (_) { /* offline: try again next time */ }
+    }
+
+    // After an update, say so once.
+    function announceUpdate() {
+      let seen = null;
+      try { seen = localStorage.getItem('manga_tr_seen_version'); localStorage.setItem('manga_tr_seen_version', APP_VERSION); } catch (_) {}
+      if (seen && seen !== APP_VERSION) showToast('새 버전으로 업데이트했습니다. 설정 > 업데이트 내역에서 확인하세요.');
+    }
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     // Anyone with a log or a saved key has used the app before; the welcome guide is only for brand-new phones.
@@ -1151,6 +1225,7 @@
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && state.sessionId) flushSave(); // iOS may close the page while hidden
+      if (document.visibilityState === 'visible') checkForUpdate();
       if (state.isBusy) logEvent('info', 'visibility_change', { visibility: document.visibilityState });
       if (state.isBusy && document.visibilityState === 'visible') acquireWakeLock();
     });
@@ -1554,7 +1629,9 @@
       setupTouchSlider();
       setupKeyboardNavigation();
       renderSettingsUI();
+      renderChangelog();
       renderUI();
+      announceUpdate();
       initSessions().then(() => {
         let seen = false;
         try { seen = localStorage.getItem(STORAGE_KEYS.WELCOME_DONE) === '1'; } catch (_) {}
@@ -1567,7 +1644,7 @@
       });
     });
 
-    // First time: it closes only with "다 읽었어요". From the menu: tapping outside closes it too.
+    // First time: it closes only with "확인". From the menu: tapping outside closes it too.
     let welcomeFirstTime = false;
     function openWelcome({ firstTime = false } = {}) {
       welcomeFirstTime = firstTime;
