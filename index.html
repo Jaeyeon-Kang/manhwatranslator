@@ -618,6 +618,16 @@
 
         <div class="p-4 overflow-y-auto space-y-5 safe-bottom">
 
+          <!-- Auto / manual translation -->
+          <div class="bg-white rounded-xl border border-line p-3.5 space-y-2.5">
+            <label class="text-[12px] font-bold text-ink">번역 시작</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="autoModeOn" onclick="setAutoTranslate(true)">자동</button>
+              <button id="autoModeOff" onclick="setAutoTranslate(false)">수동</button>
+            </div>
+            <p id="autoModeDesc" class="text-[11px] text-muted leading-relaxed"></p>
+          </div>
+
           <!-- Translation connection (API key) -->
           <div class="bg-white rounded-xl border border-line p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
@@ -818,7 +828,8 @@
       MODEL: 'manga_tr_model',
       TONE: 'manga_tr_tone',
       FONT_SCALE: 'manga_tr_font_scale',
-      PASTE_HINT_DONE: 'manga_tr_paste_hint_done' // set after the first successful paste
+      PASTE_HINT_DONE: 'manga_tr_paste_hint_done', // set after the first successful paste
+      AUTO_TRANSLATE: 'manga_tr_auto_translate' // '0' = manual
     };
 
     const state = {
@@ -846,14 +857,16 @@
         apiKey: '',
         model: 'flash', // 'flash' | 'pro' (own key only)
         tone: 'natural', // 'natural' | 'casual' | 'polite'
-        fontScale: 1.0
-      }
+        fontScale: 1.0,
+        autoTranslate: true // start translating as soon as photos are added
+      },
+      autoPending: false // photos were added during a run; translate them when it ends
     };
 
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-16';
+    const APP_VERSION = '2026-12-16b';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -1353,6 +1366,7 @@
         state.settings.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
         state.settings.model = localStorage.getItem(STORAGE_KEYS.MODEL) === 'pro' ? 'pro' : 'flash';
         state.settings.tone = 'natural'; // tone picker removed: always natural manga style
+        state.settings.autoTranslate = localStorage.getItem(STORAGE_KEYS.AUTO_TRANSLATE) !== '0';
         const savedScale = parseFloat(localStorage.getItem(STORAGE_KEYS.FONT_SCALE));
         if (!Number.isNaN(savedScale) && savedScale >= 0.75 && savedScale <= 1.25) {
           state.settings.fontScale = savedScale;
@@ -1397,7 +1411,6 @@
     // FILE INPUT & DRAG-AND-DROP UPLOAD (MULTI & APPEND)
     // =========================================================================
     function triggerFilePicker() {
-      if (state.isBusy) return;
       const input = document.getElementById('fileInput');
       input.value = '';
       input.click();
@@ -1422,10 +1435,6 @@
     // Button: reads the clipboard directly. On iPhone a small "붙여넣기" bubble appears; tapping it allows the read.
     // Several copied photos arrive as several items, in the order they were copied.
     async function pasteImagesFromClipboard() {
-      if (state.isBusy) {
-        showToast('번역이 끝나거나 일시정지한 뒤에 붙여넣을 수 있어요.');
-        return;
-      }
       if (!navigator.clipboard?.read) {
         showToast('이 브라우저는 붙여넣기 버튼을 지원하지 않아요. "사진 선택"을 이용해 주세요.', 'error');
         return;
@@ -1486,10 +1495,6 @@
         const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
         if (!files.length) return;
         e.preventDefault();
-        if (state.isBusy) {
-          showToast('번역이 끝나거나 일시정지한 뒤에 붙여넣을 수 있어요.');
-          return;
-        }
         logEvent('info', 'paste_event', { images: files.length });
         await addImageFiles(files.map((f, i) => (f.name ? f : clipboardBlobToFile(f, i))), { source: 'paste' });
       });
@@ -1518,7 +1523,6 @@
       });
 
       shell.addEventListener('drop', async (e) => {
-        if (state.isBusy) return;
         const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/'));
         if (files.length > 0) {
           await addImageFiles(files);
@@ -1617,7 +1621,23 @@
       } else {
         showToast(`${imageFiles.length}장 추가되었습니다.`);
       }
+      maybeAutoTranslate();
       return imageFiles.length;
+    }
+
+    // 자동 번역: start (or queue) a batch for pages that are not translated yet.
+    function maybeAutoTranslate() {
+      if (!state.settings.autoTranslate || nextBatchTargets().length === 0) return;
+      if (state.batchPaused) {
+        showToast("번역이 일시정지 상태예요. '이어서 번역'을 누르면 새 사진까지 번역해요.");
+        return;
+      }
+      if (state.isBusy) {
+        state.autoPending = true; // picked up when the current run ends
+        return;
+      }
+      logEvent('info', 'auto_translate_start', { targets: nextBatchTargets().length });
+      runBatchTranslation();
     }
 
     function loadImageDimensions(url) {
@@ -2551,6 +2571,10 @@
       releaseWakeLock();
       setProgress(false);
       renderUI();
+      if (state.autoPending) {
+        state.autoPending = false;
+        setTimeout(maybeAutoTranslate, 300);
+      }
     }
 
     // 일시정지: stop right away; the page in progress stays untranslated and is redone on resume.
@@ -3358,6 +3382,24 @@
 
       document.getElementById('fontScaleSlider').value = state.settings.fontScale;
       document.getElementById('fontScaleLabel').textContent = `${Math.round(state.settings.fontScale * 100)}%`;
+
+      [[true, 'autoModeOn'], [false, 'autoModeOff']].forEach(([on, elId]) => {
+        document.getElementById(elId).className = state.settings.autoTranslate === on
+          ? 'py-2 px-1.5 rounded-lg border border-ink bg-ink text-white text-[12px] font-semibold transition-colors'
+          : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
+      });
+      document.getElementById('autoModeDesc').textContent = state.settings.autoTranslate
+        ? '사진을 올리거나 붙여넣으면 바로 번역을 시작해요.'
+        : "사진만 올려두고, '이 페이지 번역'이나 '전체 번역'을 눌렀을 때 번역해요.";
+    }
+
+    function setAutoTranslate(on) {
+      state.settings.autoTranslate = Boolean(on);
+      try {
+        localStorage.setItem(STORAGE_KEYS.AUTO_TRANSLATE, on ? '1' : '0');
+      } catch (_) {}
+      logEvent('info', 'auto_translate_set', { on: state.settings.autoTranslate });
+      renderSettingsUI();
     }
 
     function saveApiKey() {
