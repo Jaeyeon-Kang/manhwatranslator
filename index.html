@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#12161E" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="말풍선 번역기" />
@@ -14,7 +14,7 @@
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -29,11 +29,12 @@
           colors: {
             paper: 'rgb(var(--c-paper) / <alpha-value>)',     // app background
             surface: 'rgb(var(--c-surface) / <alpha-value>)', // cards, sheets, buttons
-            ink: 'rgb(var(--c-ink) / <alpha-value>)',         // text + primary buttons
-            onink: 'rgb(var(--c-onink) / <alpha-value>)',     // text on primary buttons
+            ink: 'rgb(var(--c-ink) / <alpha-value>)',         // text
+            onink: 'rgb(var(--c-onink) / <alpha-value>)',     // text on ink badges
+            primary: 'rgb(var(--c-primary) / <alpha-value>)', // main buttons, selected states
+            onprimary: 'rgb(var(--c-onprimary) / <alpha-value>)',
             muted: 'rgb(var(--c-muted) / <alpha-value>)',     // secondary text
             line: 'rgb(var(--c-line) / <alpha-value>)',       // borders
-            accent: 'rgb(var(--c-accent) / <alpha-value>)',   // highlighter yellow (speech bubbles)
           }
         }
       }
@@ -47,26 +48,26 @@
     /* Soft cool paper + navy ink + highlighter yellow; easier on the eyes than black on cream.
        Dark mode follows the phone's setting. Values are "R G B" for Tailwind alpha support. */
     :root {
-      --c-paper: 238 241 245;   /* #EEF1F5 */
-      --c-surface: 251 252 254; /* #FBFCFE */
-      --c-ink: 37 43 61;        /* #252B3D */
-      --c-onink: 251 252 254;
-      --c-muted: 91 99 119;     /* #5B6377 */
-      --c-line: 220 225 233;    /* #DCE1E9 */
-      --c-accent: 255 216 77;   /* #FFD84D */
-      --c-onaccent: 30 35 51;   /* text on the yellow bubble, same in both themes */
+      --c-paper: 255 255 255;   /* #FFFFFF page and sheets */
+      --c-surface: 244 245 247; /* #F4F5F7 grouped boxes, secondary buttons */
+      --c-ink: 25 31 40;        /* #191F28 text */
+      --c-onink: 255 255 255;
+      --c-muted: 78 89 104;     /* #4E5968 secondary text */
+      --c-line: 229 232 235;    /* #E5E8EB dividers */
+      --c-primary: 25 31 40;    /* main buttons: same as text, no extra color */
+      --c-onprimary: 255 255 255;
       color-scheme: light;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --c-paper: 18 22 30;      /* #12161E */
-        --c-surface: 27 32 43;    /* #1B202B */
-        --c-ink: 213 218 228;     /* #D5DAE4, a little softer than white at night */
-        --c-onink: 21 25 34;
-        --c-muted: 154 162 180;   /* #9AA2B4 */
-        --c-line: 43 50 65;       /* #2B3241 */
-        --c-accent: 242 201 76;   /* #F2C94C */
-        --c-onaccent: 30 35 51;
+        --c-paper: 18 20 23;      /* #121417 */
+        --c-surface: 30 33 38;    /* #1E2126 */
+        --c-ink: 236 238 241;     /* #ECEEF1 */
+        --c-onink: 18 20 23;
+        --c-muted: 160 167 177;   /* #A0A7B1 */
+        --c-line: 46 50 56;       /* #2E3238 */
+        --c-primary: 236 238 241;
+        --c-onprimary: 18 20 23;
         color-scheme: dark;
       }
     }
@@ -80,30 +81,6 @@
       -webkit-tap-highlight-color: transparent;
     }
 
-    /* The app's one signature: a yellow speech bubble with a round comic font */
-    .font-bubble {
-      font-family: 'Jua', 'Pretendard', -apple-system, sans-serif;
-      font-weight: 400;
-    }
-    .speech-bubble {
-      position: relative;
-      display: inline-block;
-      background: rgb(var(--c-accent));
-      color: rgb(var(--c-onaccent));
-      border-radius: 999px;
-      padding: 3px 12px 4px;
-      line-height: 1.25;
-    }
-    .speech-bubble::after {
-      content: '';
-      position: absolute;
-      left: 14px;
-      bottom: -6px;
-      width: 11px;
-      height: 9px;
-      background: inherit;
-      clip-path: polygon(0 0, 100% 0, 10% 100%);
-    }
     .app-shell {
       height: 100dvh;
       max-height: 100dvh;
@@ -180,8 +157,13 @@
     <!-- ==================== 1. TOP HEADER BAR ==================== -->
     <header class="h-[52px] shrink-0 px-4 bg-paper border-b border-line flex items-center justify-between z-20">
       <div class="flex items-center gap-2.5 min-w-0">
-        <span class="speech-bubble font-bubble text-[16px]">말풍선 번역기</span>
-        <span id="headerPageCount" class="hidden text-[12px] font-semibold text-muted tabular-nums px-2 py-0.5 rounded-md bg-surface border border-line">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="w-7 h-7 rounded-lg bg-primary text-onprimary flex items-center justify-center shrink-0" aria-hidden="true">
+            <i data-lucide="message-circle" stroke-width="2.25" class="w-4 h-4"></i>
+          </span>
+          <span class="text-[16px] font-extrabold tracking-tight text-ink truncate">말풍선 번역기</span>
+        </span>
+        <span id="headerPageCount" class="hidden text-[12px] font-semibold text-muted tabular-nums px-2 py-0.5 rounded-md bg-surface">
           1 / 1
         </span>
       </div>
@@ -191,7 +173,7 @@
         <button
           id="openManagerBtn"
           onclick="openPageManager()"
-          class="hidden h-8 px-2.5 rounded-lg bg-surface border border-line text-ink active:bg-ink/5 text-[12px] font-semibold flex items-center gap-1.5 transition-colors"
+          class="hidden h-8 px-2.5 rounded-lg bg-surface text-ink active:bg-ink/5 text-[12px] font-semibold flex items-center gap-1.5 transition-colors"
         >
           <i data-lucide="layout-grid" stroke-width="1.75" class="w-3.5 h-3.5"></i>
           <span>페이지 정리</span>
@@ -200,7 +182,7 @@
         <!-- My comics (sessions) -->
         <button
           onclick="openSessionsSheet()"
-          class="h-8 w-8 rounded-lg bg-surface border border-line text-ink active:bg-ink/5 flex items-center justify-center transition-colors"
+          class="h-8 w-8 rounded-lg bg-surface text-ink active:bg-ink/5 flex items-center justify-center transition-colors"
           aria-label="내 만화"
         >
           <i data-lucide="library" stroke-width="1.75" class="w-4 h-4"></i>
@@ -209,11 +191,11 @@
         <!-- Settings Button -->
         <button
           onclick="openSheet('settingsSheet')"
-          class="h-8 w-8 rounded-lg bg-surface border border-line text-ink active:bg-ink/5 flex items-center justify-center transition-colors relative"
+          class="h-8 w-8 rounded-lg bg-surface text-ink active:bg-ink/5 flex items-center justify-center transition-colors relative"
           aria-label="설정"
         >
           <i data-lucide="sliders-horizontal" stroke-width="1.75" class="w-4 h-4"></i>
-          <span id="apiKeyDot" class="hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-ink"></span>
+          <span id="apiKeyDot" class="hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-primary"></span>
         </button>
       </div>
     </header>
@@ -246,7 +228,7 @@
             나중에 더 넣을 수도 있어요.
           </p>
 
-          <div class="mt-6 w-full py-3 px-4 rounded-xl bg-ink text-onink text-[14px] font-semibold flex items-center justify-center gap-2">
+          <div class="mt-6 w-full py-3 px-4 rounded-xl bg-primary text-onprimary text-[14px] font-semibold flex items-center justify-center gap-2">
             <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
             <span>앨범에서 고르기</span>
           </div>
@@ -254,17 +236,21 @@
 
         <button
           onclick="pasteImagesFromClipboard()"
-          class="mt-2.5 w-full p-4 rounded-2xl bg-surface border border-line active:bg-ink/5 text-left flex items-center gap-3"
+          class="mt-2.5 w-full p-4 rounded-2xl bg-surface active:bg-ink/5 text-left flex items-center gap-3"
         >
-          <span class="w-10 h-10 rounded-xl bg-ink text-onink flex items-center justify-center shrink-0">
+          <span class="w-10 h-10 rounded-xl bg-primary text-onprimary flex items-center justify-center shrink-0">
             <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-5 h-5"></i>
           </span>
           <span class="min-w-0">
             <span class="block text-[14px] font-bold text-ink">복사한 사진 붙여넣기</span>
             <span class="block text-[12px] text-muted leading-snug mt-0.5">
-              다른 앱에서 그림을 꾹 눌러 '복사'하고, 여기를 누른 다음 뜨는 '붙여넣기'를 한 번 더 눌러 주세요
+              다른 앱에서 그림을 꾹 눌러 복사하고, 여기를 누른 뒤 뜨는 '붙여넣기'를 눌러요
             </span>
           </span>
+        </button>
+
+        <button onclick="openWelcome()" class="mt-3 min-h-[44px] px-3 text-[13px] font-semibold text-muted active:text-ink underline underline-offset-4">
+          처음이세요? 쓰는 법 보기
         </button>
 
         <div id="recentInline" class="hidden w-full mt-5">
@@ -286,7 +272,7 @@
             <button
               id="compareToggleBtn"
               onclick="toggleCompareSlider()"
-              class="h-11 px-2 rounded-xl bg-surface border border-line text-ink active:bg-ink/5 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              class="h-11 px-2 rounded-xl bg-surface text-ink active:bg-ink/5 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
             >
               <i data-lucide="columns-2" stroke-width="1.75" class="w-4 h-4 shrink-0"></i>
               <span id="compareToggleLabel">원본 비교</span>
@@ -295,7 +281,7 @@
             <!-- Edit Bubbles Button -->
             <button
               onclick="openEditSheet()"
-              class="h-11 px-2 rounded-xl bg-surface border border-line text-ink active:bg-ink/5 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              class="h-11 px-2 rounded-xl bg-surface text-ink active:bg-ink/5 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
             >
               <i data-lucide="pencil" stroke-width="1.75" class="w-4 h-4 shrink-0"></i>
               <span>대사 편집</span>
@@ -305,7 +291,7 @@
           <!-- Fullscreen Button -->
           <button
             onclick="openFullscreen()"
-            class="h-11 px-3 rounded-xl bg-surface border border-line text-ink active:bg-ink/5 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0"
+            class="h-11 px-3 rounded-xl bg-surface text-ink active:bg-ink/5 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0"
             aria-label="전체화면"
           >
             <i data-lucide="maximize-2" stroke-width="1.75" class="w-4 h-4"></i>
@@ -317,7 +303,7 @@
         <div class="flex-1 min-h-0 px-3 py-1 flex items-center justify-center relative">
           <div
             id="viewerStage"
-            class="w-full h-full bg-surface rounded-2xl border border-line flex items-center justify-center relative overflow-hidden p-2"
+            class="w-full h-full bg-surface rounded-2xl flex items-center justify-center relative overflow-hidden p-2"
           >
             <!-- A. Swipe + Press-and-Hold Image Area -->
             <div
@@ -365,8 +351,8 @@
               <span class="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-surface/95 text-ink border border-line text-[11px] font-semibold pointer-events-none">한국어</span>
 
               <!-- Draggable Divider -->
-              <div id="sliderDivider" class="absolute top-0 bottom-0 w-[2px] bg-ink pointer-events-none" style="left: 50%;">
-                <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-ink border-2 border-white flex items-center justify-center text-onink shadow-md">
+              <div id="sliderDivider" class="absolute top-0 bottom-0 w-[2px] bg-primary pointer-events-none" style="left: 50%;">
+                <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-primary border-2 border-white flex items-center justify-center text-onprimary shadow-md">
                   <i data-lucide="move-horizontal" stroke-width="1.75" class="w-4 h-4"></i>
                 </div>
               </div>
@@ -394,14 +380,14 @@
             <div id="translatingOverlay" class="hidden absolute inset-0 bg-surface/88 backdrop-blur-[2px] z-20 flex flex-col items-center justify-center p-6 text-center">
               <div class="w-full max-w-[250px] bg-paper rounded-xl border border-line p-4 flex flex-col items-center gap-3">
                 <i data-lucide="loader-2" stroke-width="1.75" class="w-5 h-5 text-ink animate-spin"></i>
-                <p id="progressStepText" class="text-[13px] font-semibold text-ink">번역 중...</p>
+                <p id="progressStepText" class="text-[13px] font-semibold text-ink">번역 중…</p>
                 <div class="w-full h-1.5 bg-line rounded-full overflow-hidden">
-                  <div id="progressBarFill" class="h-full bg-ink rounded-full transition-all duration-300" style="width: 25%;"></div>
+                  <div id="progressBarFill" class="h-full bg-primary rounded-full transition-all duration-300" style="width: 25%;"></div>
                 </div>
                 <button
                   id="stopBtn"
                   onclick="requestStop()"
-                  class="w-full h-9 rounded-lg bg-surface border border-line active:bg-ink/5 text-ink text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                  class="w-full h-9 rounded-lg bg-surface active:bg-ink/5 text-ink text-[12px] font-semibold flex items-center justify-center gap-1.5"
                 >
                   <i data-lucide="pause" stroke-width="1.75" class="w-3.5 h-3.5"></i>
                   <span>일시정지</span>
@@ -413,7 +399,7 @@
         </div>
 
         <!-- Batch stopped: reason stays visible until resumed -->
-        <div id="pausedBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-accent/15 border border-accent/60 flex items-center gap-2.5">
+        <div id="pausedBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-surface flex items-center gap-2.5">
           <i data-lucide="pause-circle" stroke-width="1.75" class="w-4 h-4 text-ink shrink-0"></i>
           <div class="flex-1 min-w-0">
             <p id="pausedReason" class="text-[12px] font-semibold text-ink leading-snug break-keep"></p>
@@ -421,7 +407,7 @@
           </div>
           <button
             onclick="runBatchTranslation()"
-            class="h-9 px-3 rounded-lg bg-ink active:bg-ink/85 text-onink text-[12px] font-semibold flex items-center gap-1 shrink-0"
+            class="h-9 px-3 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold flex items-center gap-1 shrink-0"
           >
             <i data-lucide="play" stroke-width="1.75" class="w-3.5 h-3.5"></i>
             <span>이어서</span>
@@ -429,12 +415,12 @@
         </div>
 
         <!-- Batch progress: slim bar so the page being read stays visible -->
-        <div id="batchBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-surface border border-line flex items-center gap-2.5">
+        <div id="batchBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-surface flex items-center gap-2.5">
           <i data-lucide="loader-2" stroke-width="1.75" class="w-4 h-4 text-ink animate-spin shrink-0"></i>
           <div class="flex-1 min-w-0">
-            <p id="batchProgressText" class="text-[12px] font-semibold text-ink leading-snug break-keep">번역 중...</p>
+            <p id="batchProgressText" class="text-[12px] font-semibold text-ink leading-snug break-keep">번역 중…</p>
             <div class="mt-1 w-full h-1 bg-line rounded-full overflow-hidden">
-              <div id="batchProgressFill" class="h-full bg-ink rounded-full transition-all duration-300" style="width: 0%;"></div>
+              <div id="batchProgressFill" class="h-full bg-primary rounded-full transition-all duration-300" style="width: 0%;"></div>
             </div>
           </div>
           <button
@@ -466,7 +452,7 @@
               id="pasteTile"
               type="button"
               onclick="pasteImagesFromClipboard()"
-              class="w-14 h-16 rounded-lg bg-ink active:bg-ink/85 text-onink flex flex-col items-center justify-center gap-0.5 transition-shadow"
+              class="w-14 h-16 rounded-lg bg-primary active:bg-primary/85 text-onprimary flex flex-col items-center justify-center gap-0.5 transition-shadow"
               aria-label="복사한 사진 붙여넣기"
             >
               <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-4 h-4"></i>
@@ -479,7 +465,7 @@
     </main>
 
     <!-- ==================== 4. BOTTOM ACTION BAR ==================== -->
-    <footer id="bottomActionBar" class="hidden shrink-0 bg-surface border-t border-line px-3 pt-2.5 safe-bottom z-20">
+    <footer id="bottomActionBar" class="hidden shrink-0 bg-paper border-t border-line px-3 pt-2.5 safe-bottom z-20">
 
       <!-- Untranslated Current Page -->
       <div id="barUntranslated" class="flex items-center gap-2">
@@ -495,7 +481,7 @@
         <button
           id="translateThisBtn"
           onclick="runCurrentTranslation()"
-          class="flex-1 min-h-[48px] px-4 rounded-xl bg-ink active:bg-ink/85 text-onink text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+          class="flex-1 min-h-[48px] px-4 rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
         >
           <i data-lucide="languages" stroke-width="1.75" class="w-4 h-4"></i>
           <span>이 페이지 번역</span>
@@ -530,7 +516,7 @@
 
         <button
           onclick="saveCurrentPage()"
-          class="flex-1 min-h-[48px] px-3.5 rounded-xl bg-ink active:bg-ink/85 text-onink text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+          class="flex-1 min-h-[48px] px-3.5 rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
         >
           <i data-lucide="download" stroke-width="1.75" class="w-4 h-4"></i>
           <span>저장</span>
@@ -550,14 +536,14 @@
 
     <!-- ==================== WELCOME ("처음이시죠?") ==================== -->
     <div id="welcomeSheet" class="hidden absolute inset-0 z-[65] flex flex-col justify-end">
-      <div onclick="closeWelcome()" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div onclick="dismissWelcome()" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
       <div class="sheet-panel relative bg-paper rounded-t-[24px] max-h-[94%] flex flex-col translate-y-full border-t border-line">
-        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeWelcome()">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="dismissWelcome()">
           <div class="w-9 h-1 rounded-full bg-ink/20"></div>
         </div>
-        <div class="px-5 pt-3 pb-4 overflow-y-auto">
+        <div id="welcomeScroll" class="px-5 pt-3 pb-4 overflow-y-auto">
           <div class="space-y-3.5">
-            <p class="speech-bubble font-bubble text-[22px]">처음이시죠? 반가워요!</p>
+            <h2 id="welcomeTitle" class="text-[22px] font-bold text-ink tracking-tight">처음이시죠? 반가워요</h2>
             <p class="text-[15px] text-ink leading-relaxed">
               이 앱은 10명 이내 친구들이 옹기종기 쓰는 만화 번역기예요.
               파파고 번역에 지쳐서 만들었는데, 써 보니 Gemini가 번역은 꽤 하더라고요.
@@ -571,11 +557,7 @@
           </div>
 
           <p class="mt-5 text-[14px] font-bold text-ink">쓰는 법은 이게 다예요</p>
-          <div class="mt-2 rounded-2xl overflow-hidden border border-line bg-surface">
-            <img id="welcomeDemo" alt="사진을 넣으면 번역되고, 꾹 누르면 원본이 보이는 화면" class="block w-full" />
-          </div>
-          <p class="mt-1.5 text-[11px] text-muted text-center">여기 GIF는 다 Claude가 만들어 줬어요. 제가 아니에요. Claude Max 쓰는 덕분에 가능했어요. 그림 퀄리티는 양해해 주세요.</p>
-          <ol class="mt-3 space-y-1.5 text-[14px] text-ink leading-relaxed list-decimal pl-5">
+          <ol class="mt-2 space-y-1.5 text-[14px] text-ink leading-relaxed list-decimal pl-5">
             <li>앨범에서 고르거나, 다른 앱에서 복사한 그림을 붙여넣어요.</li>
             <li>넣으면 알아서 번역돼요. 그동안 먼저 된 장부터 읽으면 돼요.</li>
             <li>꾹 누르면 원본이 보여요. 다 읽은 건 저장해도 되고요.</li>
@@ -583,32 +565,42 @@
 
 
           <p class="mt-5 text-[14px] font-bold text-ink">더 자세히 보기</p>
+          <p class="mt-1 text-[11px] text-muted">여기 GIF는 전부 Claude가 찍었어요. 개발자가 Claude Max를 쓰는 덕분이에요. 어설퍼도 양해해 주세요.</p>
           <div class="mt-2 space-y-2">
-            <details class="gif-details bg-surface rounded-xl border border-line">
+            <details class="gif-details bg-surface rounded-xl">
               <summary class="px-3.5 py-3 text-[14px] font-semibold text-ink cursor-pointer select-none">복사해서 붙여넣기</summary>
               <div class="px-3.5 pb-3.5">
                 <img data-src="demo-paste.gif" alt="복사해서 붙여넣기 화면" class="mt-2 block w-full rounded-xl border border-line" />
               </div>
             </details>
-            <details class="gif-details bg-surface rounded-xl border border-line">
+            <details class="gif-details bg-surface rounded-xl">
               <summary class="px-3.5 py-3 text-[14px] font-semibold text-ink cursor-pointer select-none">전체화면으로 읽기, 확대하기</summary>
               <div class="px-3.5 pb-3.5">
-                <img data-src="demo-fullscreen.gif" alt="전체화면으로 읽기, 확대하기 화면" class="mt-2 block w-full rounded-xl border border-line" />
+                <ul class="space-y-1.5 text-[13px] text-ink leading-relaxed list-disc pl-5">
+                  <li>위쪽 '전체화면'을 누르면 화면 가득 읽을 수 있어요.</li>
+                  <li>왼쪽이나 오른쪽을 누르면 앞뒤 장으로 넘어가요.</li>
+                  <li>두 번 누르거나 두 손가락으로 벌리면 확대돼요.</li>
+                  <li>가운데를 한 번 누르면 버튼이 숨어요.</li>
+                </ul>
               </div>
             </details>
-            <details class="gif-details bg-surface rounded-xl border border-line">
+            <details class="gif-details bg-surface rounded-xl">
               <summary class="px-3.5 py-3 text-[14px] font-semibold text-ink cursor-pointer select-none">번역 대사 고치기</summary>
               <div class="px-3.5 pb-3.5">
-                <img data-src="demo-edit.gif" alt="번역 대사 고치기 화면" class="mt-2 block w-full rounded-xl border border-line" />
+                <ul class="space-y-1.5 text-[13px] text-ink leading-relaxed list-disc pl-5">
+                  <li>위쪽 '대사 편집'을 누르면 이 장의 대사가 다 나와요.</li>
+                  <li>고친 대사는 그림에 바로 들어가요.</li>
+                  <li>필요 없는 말풍선은 '보이기'를 끄면 돼요.</li>
+                </ul>
               </div>
             </details>
-            <details class="gif-details bg-surface rounded-xl border border-line">
+            <details class="gif-details bg-surface rounded-xl">
               <summary class="px-3.5 py-3 text-[14px] font-semibold text-ink cursor-pointer select-none">새 만화 시작, 지난 만화 다시 보기</summary>
               <div class="px-3.5 pb-3.5">
                 <img data-src="demo-comics.gif" alt="새 만화 시작, 지난 만화 다시 보기 화면" class="mt-2 block w-full rounded-xl border border-line" />
               </div>
             </details>
-            <details class="gif-details bg-surface rounded-xl border border-line">
+            <details class="gif-details bg-surface rounded-xl">
               <summary class="px-3.5 py-3 text-[14px] font-semibold text-ink cursor-pointer select-none">내 AI 키 넣기</summary>
               <div class="px-3.5 pb-3.5">
               <ol class="mt-2 space-y-1.5 text-[13px] text-ink leading-relaxed list-decimal pl-5">
@@ -624,16 +616,16 @@
 
           <p class="mt-5 text-[13px] font-bold text-ink">알아 두면 좋은 것</p>
           <ul class="mt-1.5 space-y-1.5 text-[13px] text-muted leading-relaxed list-disc pl-5">
-            <li>번역은 개발자가 연결해 둔 무료 Gemini가 해요. 사람이 몰리거나 한꺼번에 많이 돌리면 좀 밀릴 수 있어요. 답답하면 여러분 키를 넣어도 돼요. 방법은 '내 AI 키 넣기'에 있어요.</li>
-            <li>넣은 그림은 개발자가 볼 수 없어요. 어디에 따로 모아 두지도 않아요.</li>
+            <li>번역은 개발자가 연결해 둔 무료 Gemini가 해요. 사람이 몰리거나 한꺼번에 많이 돌리면 좀 밀릴 수 있어요. 답답하면 내 키를 넣어도 돼요. 방법은 '내 AI 키 넣기'에 있어요.</li>
+            <li>넣은 그림은 내 폰에서만 보여요. 다른 친구들도, 개발자도 못 보니까 안심하세요.</li>
 </ul>
         </div>
-        <div class="px-5 pt-3 bg-surface border-t border-line safe-bottom shrink-0 flex items-center gap-3">
+        <div class="px-5 pt-3 bg-paper border-t border-line safe-bottom shrink-0 flex items-center gap-3">
           <button
             onclick="closeWelcome()"
-            class="flex-1 min-h-[50px] rounded-xl bg-ink active:bg-ink/85 text-onink text-[15px] font-semibold"
+            class="flex-1 min-h-[50px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[15px] font-semibold"
           >
-            시작하기
+            다 읽었어요
           </button>
         </div>
       </div>
@@ -651,14 +643,14 @@
             <h2 class="text-[15px] font-bold text-ink">내 만화</h2>
             <p class="text-[11px] text-muted">이 폰에만 저장돼요. 하루 동안 안 열면 알아서 지워져요.</p>
           </div>
-          <button onclick="closeSheet('sessionsSheet')" class="w-8 h-8 rounded-lg bg-surface border border-line text-ink flex items-center justify-center" aria-label="닫기">
+          <button onclick="closeSheet('sessionsSheet')" class="w-8 h-8 rounded-lg bg-surface text-ink flex items-center justify-center" aria-label="닫기">
             <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
           </button>
         </div>
         <div class="p-4 overflow-y-auto flex-1 space-y-3">
           <button
             onclick="startNewSession()"
-            class="w-full min-h-[50px] rounded-xl bg-ink active:bg-ink/85 text-onink text-[14px] font-semibold flex items-center justify-center gap-2"
+            class="w-full min-h-[50px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold flex items-center justify-center gap-2"
           >
             <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
             <span>새 만화 시작</span>
@@ -685,11 +677,11 @@
             <button
               id="clearAllBtn"
               onclick="handleClearAllClick()"
-              class="h-8 px-2.5 rounded-lg bg-surface border border-line text-muted active:text-red-600 text-[12px] font-semibold transition-colors"
+              class="h-8 px-2.5 rounded-lg bg-surface text-muted active:text-red-600 text-[12px] font-semibold transition-colors"
             >
               모두 지우기
             </button>
-            <button onclick="closeSheet('managerSheet')" class="w-8 h-8 rounded-lg bg-surface border border-line text-ink flex items-center justify-center">
+            <button onclick="closeSheet('managerSheet')" class="w-8 h-8 rounded-lg bg-surface text-ink flex items-center justify-center" aria-label="닫기">
               <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
             </button>
           </div>
@@ -701,7 +693,7 @@
           </div>
         </div>
 
-        <div class="p-3.5 pt-2.5 bg-surface border-t border-line safe-bottom shrink-0 flex gap-2">
+        <div class="p-3.5 pt-2.5 bg-paper border-t border-line safe-bottom shrink-0 flex gap-2">
           <button
             onclick="triggerFilePicker()"
             class="flex-1 min-h-[46px] rounded-xl bg-paper border border-line active:bg-ink/10 text-ink text-[14px] font-semibold flex items-center justify-center gap-1.5"
@@ -718,7 +710,7 @@
           </button>
           <button
             onclick="closeSheet('managerSheet')"
-            class="flex-1 min-h-[46px] rounded-xl bg-ink active:bg-ink/85 text-onink text-[14px] font-semibold"
+            class="flex-1 min-h-[46px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold"
           >
             완료
           </button>
@@ -736,9 +728,9 @@
         <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
           <div>
             <h2 class="text-[15px] font-bold text-ink">대사 편집</h2>
-            <p class="text-[11px] text-muted">고치거나 끄면 그림에 바로 반영돼요</p>
+            <p class="text-[11px] text-muted">고치거나 끄면 그림도 바로 바뀌어요</p>
           </div>
-          <button onclick="closeSheet('editSheet')" class="w-8 h-8 rounded-lg bg-surface border border-line text-ink flex items-center justify-center">
+          <button onclick="closeSheet('editSheet')" class="w-8 h-8 rounded-lg bg-surface text-ink flex items-center justify-center" aria-label="닫기">
             <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
           </button>
         </div>
@@ -747,10 +739,10 @@
           <!-- Rendered by JS -->
         </div>
 
-        <div class="p-3.5 pt-2.5 bg-surface border-t border-line safe-bottom shrink-0">
+        <div class="p-3.5 pt-2.5 bg-paper border-t border-line safe-bottom shrink-0">
           <button
             onclick="closeSheet('editSheet')"
-            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-ink/85 text-onink text-[14px] font-semibold"
+            class="w-full min-h-[46px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold"
           >
             완료
           </button>
@@ -768,15 +760,27 @@
 
         <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
           <h2 class="text-[15px] font-bold text-ink">설정</h2>
-          <button onclick="closeSheet('settingsSheet')" class="w-8 h-8 rounded-lg bg-surface border border-line text-ink flex items-center justify-center">
+          <button onclick="closeSheet('settingsSheet')" class="w-8 h-8 rounded-lg bg-surface text-ink flex items-center justify-center" aria-label="닫기">
             <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
           </button>
         </div>
 
         <div class="p-4 overflow-y-auto space-y-5 safe-bottom">
 
+          <button
+            onclick="closeSheet('settingsSheet'); openWelcome()"
+            class="w-full min-h-[52px] px-3.5 rounded-xl bg-surface active:bg-ink/5 text-left flex items-center gap-3"
+          >
+            <i data-lucide="book-open" stroke-width="1.75" class="w-5 h-5 text-ink shrink-0" aria-hidden="true"></i>
+            <span class="min-w-0 flex-1">
+              <span class="block text-[14px] font-semibold text-ink">처음 안내 보기</span>
+              <span class="block text-[12px] text-muted">쓰는 법과 이 앱 이야기</span>
+            </span>
+            <i data-lucide="chevron-right" stroke-width="1.75" class="w-4 h-4 text-muted shrink-0" aria-hidden="true"></i>
+          </button>
+
           <!-- Auto / manual translation -->
-          <div class="bg-surface rounded-xl border border-line p-3.5 space-y-2.5">
+          <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
             <label class="text-[12px] font-bold text-ink">번역 시작</label>
             <div class="grid grid-cols-2 gap-2">
               <button id="autoModeOn" onclick="setAutoTranslate(true)">자동</button>
@@ -786,7 +790,7 @@
           </div>
 
           <!-- Translation connection (API key) -->
-          <div class="bg-surface rounded-xl border border-line p-3.5 space-y-2.5">
+          <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <label class="text-[12px] font-bold text-ink">번역 AI</label>
               <span id="connectionBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-paper border border-line text-ink">개발자 키</span>
@@ -802,7 +806,7 @@
               />
               <button
                 onclick="saveApiKey()"
-                class="h-10 px-3.5 rounded-lg bg-ink active:bg-ink/85 text-onink text-[12px] font-semibold shrink-0"
+                class="h-10 px-3.5 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold shrink-0"
               >
                 저장
               </button>
@@ -824,7 +828,7 @@
             </button>
             <p class="text-[11px] text-muted leading-relaxed">
               개발자가 무료 AI를 연결해 뒀어요. 다 같이 쓰는 거라 하루 한도가 금방 찰 수 있는데,
-              그럴 땐 여러분 키를 넣어도 돼요.
+              그럴 땐 내 키를 넣으면 돼요.
               <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="font-semibold text-ink underline underline-offset-2">Google AI Studio</a>에서 무료로 받을 수 있고,
               넣은 키는 이 폰에만 저장돼요.
             </p>
@@ -843,7 +847,7 @@
           </div>
 
           <!-- Font Size Slider -->
-          <div class="bg-surface rounded-xl border border-line p-3.5 space-y-2">
+          <div class="bg-surface rounded-xl p-3.5 space-y-2">
             <div class="flex items-center justify-between">
               <label class="text-[12px] font-bold text-ink">번역 글자 크기</label>
               <span id="fontScaleLabel" class="text-[12px] font-semibold text-muted tabular-nums">100%</span>
@@ -861,7 +865,7 @@
           </div>
 
           <!-- Diagnostic log -->
-          <div class="bg-surface rounded-xl border border-line p-3.5 space-y-2">
+          <div class="bg-surface rounded-xl p-3.5 space-y-2">
             <p class="text-[12px] font-bold text-ink">문제가 생겼을 때</p>
             <p class="text-[11px] text-muted leading-relaxed">
               뭔가 이상하면 기록을 복사해서 개발자한테 보내 주세요. 그대로 AI한테 붙여넣어도 돼요.
@@ -871,7 +875,7 @@
             <div class="flex gap-2">
               <button
                 onclick="copyLogForAI()"
-                class="flex-1 h-9 rounded-lg bg-ink active:bg-ink/85 text-onink text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                class="flex-1 h-9 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold flex items-center justify-center gap-1.5"
               >
                 <i data-lucide="clipboard-copy" stroke-width="1.75" class="w-3.5 h-3.5"></i>
                 <span>기록 복사하기</span>
@@ -886,7 +890,7 @@
           </div>
 
           <!-- Add to Home Screen Guide -->
-          <div class="bg-surface rounded-xl border border-line p-3.5 space-y-2.5">
+          <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
             <p class="text-[12px] font-bold text-ink">이 앱은요</p>
             <p class="text-[12px] text-ink leading-relaxed">
               10명 이내 친구들이 옹기종기 쓰는 만화 번역기예요. 파파고 번역에 지쳐서 만들었고,
@@ -899,21 +903,15 @@
               <dt class="text-muted">내 그림</dt><dd class="text-ink">이 폰에만 저장돼요</dd>
             </dl>
             <ul class="space-y-1.5 text-[12px] text-muted leading-relaxed list-disc pl-4">
-              <li>번역은 개발자가 연결해 둔 무료 Gemini가 해요. 사람이 몰리거나 한꺼번에 많이 돌리면 좀 밀릴 수 있어요. 답답하면 여러분 키를 넣어도 돼요. 방법은 '내 AI 키 넣기'에 있어요.</li>
-              <li>넣은 그림은 개발자가 볼 수 없어요. 어디에 따로 모아 두지도 않아요.</li>
+              <li>번역은 개발자가 연결해 둔 무료 Gemini가 해요. 사람이 몰리거나 한꺼번에 많이 돌리면 좀 밀릴 수 있어요. 답답하면 내 키를 넣어도 돼요. 방법은 '내 AI 키 넣기'에 있어요.</li>
+              <li>넣은 그림은 내 폰에서만 보여요. 다른 친구들도, 개발자도 못 보니까 안심하세요.</li>
                             <li>홈 화면에 추가하면 앱처럼 쓸 수 있어요. Safari 아래 공유 버튼에서 '홈 화면에 추가'를 누르면 돼요.</li>
             </ul>
-            <button
-              onclick="closeSheet('settingsSheet'); openWelcome()"
-              class="w-full h-10 rounded-lg border border-line bg-paper text-ink text-[13px] font-semibold active:bg-ink/10"
-            >
-              처음 안내 다시 보기
-            </button>
           </div>
 
           <button
             onclick="closeSheet('settingsSheet')"
-            class="w-full min-h-[46px] rounded-xl bg-ink active:bg-ink/85 text-onink text-[14px] font-semibold"
+            class="w-full min-h-[46px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold"
           >
             닫기
           </button>
@@ -1054,9 +1052,13 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-16d';
+    const APP_VERSION = '2026-12-16e';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
+    // Anyone with a log or a saved key has used the app before; the welcome guide is only for brand-new phones.
+    const USED_BEFORE = (() => {
+      try { return Boolean(localStorage.getItem(LOG_KEY) || localStorage.getItem(STORAGE_KEYS.API_KEY)); } catch (_) { return false; }
+    })();
     const LOG_MAX = 300;
 
     function readLog() {
@@ -1085,7 +1087,7 @@
         `- 앱 버전: ${APP_VERSION}`,
         `- 기기/브라우저: ${navigator.userAgent}`,
         `- 홈 화면 앱으로 실행: ${window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches}`,
-        `- 번역 연결: ${usingOwnKey ? `내 API 키 (${state.settings.model})` : '기본 서버 (/api/translate)'}`,
+        `- 번역 연결: ${usingOwnKey ? `내 API 키 (${state.settings.model})` : '개발자 키 (/api/translate)'}`,
         `- 현재 페이지 수: ${state.pages.length}, 번역됨: ${state.pages.filter((p) => p.translatedUrl).length}`,
         `- 복사 시각: ${new Date().toISOString()}`,
         '',
@@ -1398,12 +1400,12 @@
       // Two taps to delete, like 전체 비우기.
       if (btn && btn.dataset.armed !== '1') {
         btn.dataset.armed = '1';
-        btn.textContent = '삭제?';
+        btn.textContent = '지울까요?';
         btn.classList.add('text-red-600', 'border-red-200');
         setTimeout(() => {
           if (!btn.isConnected) return;
           btn.dataset.armed = '';
-          btn.textContent = '삭제';
+          btn.textContent = '지우기';
           btn.classList.remove('text-red-600', 'border-red-200');
         }, 3000);
         return;
@@ -1463,17 +1465,17 @@
         const hoursLeft = Math.max(1, Math.ceil((m.updatedAt + SESSION_TTL_MS - Date.now()) / 3600000));
         const isCurrent = m.id === state.sessionId && state.pages.length > 0;
         return `
-          <div class="session-card bg-surface rounded-xl border ${isCurrent ? 'border-ink' : 'border-line'} p-2 flex items-center gap-3 active:bg-ink/5" data-id="${m.id}" onclick="openSession('${m.id}')">
+          <div class="session-card bg-surface rounded-xl border ${isCurrent ? 'border-primary' : 'border-transparent'} p-2 flex items-center gap-3 active:bg-ink/5" data-id="${m.id}" onclick="openSession('${m.id}')">
             <div class="w-12 h-16 rounded-md overflow-hidden bg-paper border border-line shrink-0">
               ${url ? `<img src="${url}" alt="" class="w-full h-full object-cover" />` : ''}
             </div>
             <div class="flex-1 min-w-0">
-              <p class="text-[13px] font-bold text-ink truncate">${sessionTitle(m)}${isCurrent ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-ink text-onink text-[10px] align-middle">보는 중</span>' : ''}</p>
+              <p class="text-[13px] font-bold text-ink truncate">${sessionTitle(m)}${isCurrent ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-primary text-onprimary text-[10px] align-middle">보는 중</span>' : ''}</p>
               <p class="text-[12px] text-muted mt-0.5">${m.pages.length}장 중 ${translated}장 번역</p>
               <p class="text-[11px] text-muted mt-0.5">${relativeTime(m.updatedAt)}, ${isCurrent ? '보는 동안은 안 지워져요' : `${hoursLeft}시간 뒤에 지워져요`}</p>
             </div>
-            <button type="button" class="h-8 px-2.5 rounded-lg bg-surface border border-line text-muted text-[12px] font-semibold shrink-0"
-              onclick="event.stopPropagation(); deleteSession('${m.id}', this)">삭제</button>
+            <button type="button" class="h-8 px-2.5 rounded-lg bg-surface text-muted text-[12px] font-semibold shrink-0"
+              onclick="event.stopPropagation(); deleteSession('${m.id}', this)">지우기</button>
           </div>`;
       });
     }
@@ -1549,7 +1551,12 @@
       initSessions().then(() => {
         let seen = false;
         try { seen = localStorage.getItem(STORAGE_KEYS.WELCOME_DONE) === '1'; } catch (_) {}
-        if (!seen) openWelcome();
+        if (seen) return;
+        if (USED_BEFORE || state.pages.length) {
+          try { localStorage.setItem(STORAGE_KEYS.WELCOME_DONE, '1'); } catch (_) {}
+          return;
+        }
+        openWelcome({ firstTime: true });
       });
     });
 
@@ -1560,14 +1567,21 @@
       });
     }, true);
 
-    function openWelcome() {
-      const demo = document.getElementById('welcomeDemo');
-      if (!demo.getAttribute('src')) demo.setAttribute('src', 'demo.gif');
-      logEvent('info', 'welcome_open');
+    // First time: it closes only with "다 읽었어요". From the menu: tapping outside closes it too.
+    let welcomeFirstTime = false;
+    function openWelcome({ firstTime = false } = {}) {
+      welcomeFirstTime = firstTime;
+      document.getElementById('welcomeScroll').scrollTop = 0;
+      logEvent('info', 'welcome_open', { firstTime });
       openSheet('welcomeSheet');
     }
 
+    function dismissWelcome() {
+      if (!welcomeFirstTime) closeWelcome();
+    }
+
     function closeWelcome() {
+      welcomeFirstTime = false;
       try { localStorage.setItem(STORAGE_KEYS.WELCOME_DONE, '1'); } catch (_) {}
       closeSheet('welcomeSheet');
     }
@@ -1602,7 +1616,7 @@
       const el = document.createElement('div');
       const colorClass = type === 'error'
         ? 'bg-red-600 text-white'
-        : 'bg-ink text-onink';
+        : 'bg-primary text-onprimary';
 
       el.className = `${colorClass} px-3.5 py-2 rounded-xl text-[12px] font-semibold shadow-md transition-all duration-200 opacity-0 -translate-y-1 text-center max-w-[92%]`;
       el.textContent = message;
@@ -1695,8 +1709,8 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible' || Date.now() - lastPasteAt > 15 * 60 * 1000) return;
       const tile = document.getElementById('pasteTile');
-      tile.classList.add('ring-4', 'ring-amber-300', 'animate-pulse');
-      setTimeout(() => tile.classList.remove('ring-4', 'ring-amber-300', 'animate-pulse'), 4000);
+      tile.classList.add('ring-4', 'ring-primary/30', 'animate-pulse');
+      setTimeout(() => tile.classList.remove('ring-4', 'ring-primary/30', 'animate-pulse'), 4000);
     });
 
     // Keyboard paste (Cmd/Ctrl+V on a computer or iPad keyboard). Text boxes keep their normal paste.
@@ -2027,7 +2041,7 @@
       renderUI();
     }
 
-    // '번역 중...' / '번역 대기' for a page the running batch has not finished yet.
+    // '번역 중…' / '번역 대기' for a page the running batch has not finished yet.
     function batchStatusLabel(page) {
       if (!state.batchPage || page.translatedUrl || page.failed) return '';
       return page === state.batchPage ? '번역 중' : '차례 기다리는 중';
@@ -2542,9 +2556,9 @@
       document.getElementById('translatedTools').classList.toggle('hidden', !isTranslated);
       const sliderOn = state.compareMode === 'slider';
       const compareBtn = document.getElementById('compareToggleBtn');
-      compareBtn.classList.toggle('bg-ink', sliderOn);
-      compareBtn.classList.toggle('text-onink', sliderOn);
-      compareBtn.classList.toggle('border-ink', sliderOn);
+      compareBtn.classList.toggle('bg-primary', sliderOn);
+      compareBtn.classList.toggle('text-onprimary', sliderOn);
+      compareBtn.classList.toggle('border-primary', sliderOn);
       compareBtn.classList.toggle('bg-surface', !sliderOn);
       compareBtn.classList.toggle('text-ink', !sliderOn);
       document.getElementById('compareToggleLabel').textContent = sliderOn ? '비교 닫기' : '원본 비교';
@@ -2640,7 +2654,7 @@
         const card = document.createElement('div');
         card.setAttribute('data-thumb-index', idx);
         card.className = `relative shrink-0 w-12 h-16 rounded-lg overflow-hidden bg-surface border-2 transition-all cursor-pointer select-none ${
-          isActive ? 'border-ink' : 'border-line opacity-75'
+          isActive ? 'border-primary' : 'border-line opacity-75'
         }`;
 
         card.innerHTML = `
@@ -2648,7 +2662,7 @@
           <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-onink text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
           ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-surface"></span>' : ''}
           ${!p.translatedUrl && p.failed ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500 ring-1 ring-surface"></span>' : ''}
-          ${p === state.batchPage ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-1 ring-surface animate-pulse"></span>' : ''}
+          ${p === state.batchPage ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-ink ring-2 ring-surface animate-pulse"></span>' : ''}
         `;
 
         attachPointerReorder(card, idx, 'data-thumb-index', () => goToPage(idx));
@@ -2675,7 +2689,7 @@
         const card = document.createElement('div');
         card.setAttribute('data-manager-index', idx);
         card.className = `relative aspect-[3/4] rounded-xl overflow-hidden bg-surface border-2 select-none cursor-grab ${
-          isActive ? 'border-ink' : 'border-line'
+          isActive ? 'border-primary' : 'border-line'
         }`;
 
         card.innerHTML = `
@@ -2687,7 +2701,7 @@
             data-delete-btn="true"
             onclick="deletePage(${idx})"
             class="absolute top-1 right-1 w-9 h-9 rounded-full bg-black/60 active:bg-red-600 text-white flex items-center justify-center"
-            aria-label="삭제"
+            aria-label="지우기"
           >
             <i data-lucide="x" stroke-width="2" class="w-4 h-4"></i>
           </button>
@@ -2737,7 +2751,7 @@
     function showUndoToast(message, ms, onUndo) {
       const container = document.getElementById('toastContainer');
       const el = document.createElement('div');
-      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-ink text-onink text-[13px] font-semibold shadow-lg flex items-center gap-3';
+      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-primary text-onprimary text-[13px] font-semibold shadow-lg flex items-center gap-3';
       el.innerHTML = `<span></span><button type="button" class="h-8 px-3 rounded-lg bg-surface text-ink text-[12px] font-bold">되돌리기</button>`;
       el.querySelector('span').textContent = message;
       const close = () => el.remove();
@@ -2780,7 +2794,7 @@
         btn.className = 'h-8 px-2.5 rounded-lg bg-red-600 text-white text-[12px] font-semibold transition-colors';
       } else {
         btn.textContent = '모두 지우기';
-        btn.className = 'h-8 px-2.5 rounded-lg bg-surface border border-line text-muted active:text-red-600 text-[12px] font-semibold transition-colors';
+        btn.className = 'h-8 px-2.5 rounded-lg bg-surface text-muted active:text-red-600 text-[12px] font-semibold transition-colors';
       }
     }
 
@@ -2807,7 +2821,7 @@
 
     class PausedError extends Error {
       constructor() {
-        super('일시정지됨');
+        super('일시정지했어요');
         this.code = 'PAUSED';
       }
     }
@@ -2840,8 +2854,8 @@
       const pageNo = state.batchPage ? state.pages.indexOf(state.batchPage) + 1 : state.currentIndex + 1;
       logEvent('info', 'stop_requested', { page: pageNo });
       try { state.activeAbort?.abort(); } catch (_) {}
-      document.getElementById('progressStepText').textContent = '멈추는 중...';
-      document.getElementById('batchProgressText').textContent = '멈추는 중...';
+      document.getElementById('progressStepText').textContent = '멈추는 중…';
+      document.getElementById('batchProgressText').textContent = '멈추는 중…';
     }
 
     async function runCurrentTranslation() {
@@ -2917,7 +2931,7 @@
               page.failed = { code: err.code, message: err.message };
               skipped++;
               logEvent('warn', 'page_skipped', { page: idx + 1, name: page.name, code: err.code });
-              showToast(`${idx + 1}번째 페이지는 건너뛰었어요: ${err.message}`, 'error');
+              showToast(`${idx + 1}번째 페이지는 건너뛰었어요. ${err.message}`, 'error');
               continue;
             }
             throw err;
@@ -2947,7 +2961,7 @@
 
     async function translateSinglePage(page, stepNum, totalSteps) {
       const prefix = totalSteps > 1 ? `[${stepNum}/${totalSteps}] ` : '';
-      setProgress(true, `${prefix}그림 준비하는 중...`, 20);
+      setProgress(true, `${prefix}그림 준비하는 중…`, 20);
 
       const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
 
@@ -2968,9 +2982,9 @@
         enabled: true
       }));
 
-      setProgress(true, `${prefix}한국어 글자 넣는 중...`, 85);
+      setProgress(true, `${prefix}한국어 글자 넣는 중…`, 85);
       await renderTranslatedCanvas(page);
-      setProgress(true, `${prefix}완료`, 100);
+      setProgress(true, `${prefix}다 됐어요`, 100);
     }
 
     function compressImageForApi(url, maxSide = 1280) {
@@ -3021,17 +3035,17 @@
     // Turn an HTTP status (+ optional detail text) into a friendly error.
     function describeError(status, detail, usingOwnKey, info = {}) {
       const d = String(detail || '');
-      const keyHint = usingOwnKey ? '설정에서 내 API 키를 확인해 주세요.' : '잠시 후 다시 시도해 주세요.';
+      const keyHint = usingOwnKey ? '설정에서 내 API 키를 확인해 주세요.' : '조금 있다가 다시 해 주세요.';
       const make = (code, message, retryable = false) => new TranslateError(code, message, retryable, info);
       if (/api key|API_KEY|permission|PERMISSION_DENIED/i.test(d) && status !== 429) {
         return make('KEY', usingOwnKey
-          ? 'API 키가 올바르지 않거나 권한이 없어요. 설정에서 내 키를 다시 확인해 주세요.'
+          ? 'API 키가 맞지 않거나 쓸 수 없는 키예요. 설정에서 내 키를 다시 확인해 주세요.'
           : '개발자 키에 문제가 생겼어요. 설정에서 내 키를 넣으면 바로 쓸 수 있어요.');
       }
       switch (status) {
         case 400: return make(400, '이 그림은 번역하지 못했어요. 다른 그림으로 해 보세요.');
         case 401:
-        case 403: return make(status, `API 키 인증에 실패했어요. ${keyHint}`);
+        case 403: return make(status, `API 키로 연결하지 못했어요. ${keyHint}`);
         case 404: return make(404, '번역 AI를 못 찾았어요. 개발자한테 알려 주세요.');
         case 413: return make(413, '그림이 너무 커요. 더 작은 걸로 해 보세요.');
         case 429:
@@ -3119,7 +3133,7 @@
     async function waitForOnline(prefix) {
       while (!navigator.onLine) {
         throwIfStopped();
-        setProgress(true, `${prefix}인터넷 연결을 기다리는 중...`, 40);
+        setProgress(true, `${prefix}인터넷 연결을 기다리는 중…`, 40);
         await sleep(1000);
       }
     }
@@ -3135,16 +3149,16 @@
         const gapLeftMs = state.lastRequestAt + state.minGapMs - Date.now();
         if (gapLeftMs > 0) {
           await waitWithCountdown(Math.ceil(gapLeftMs / 1000), (left) => {
-            setProgress(true, `${prefix}한도 때문에 ${left}초 쉬는 중...`, 45);
+            setProgress(true, `${prefix}한도 때문에 ${left}초 쉬는 중…`, 45);
           });
         }
 
-        const tryLabel = attempt > 1 ? ` (재시도 ${attempt - 1}/${MAX_ATTEMPTS - 1})` : '';
-        setProgress(true, `${prefix}말풍선 찾아서 번역하는 중...${tryLabel}`, 55);
+        const tryLabel = attempt > 1 ? ` (다시 하는 중 ${attempt - 1}/${MAX_ATTEMPTS - 1})` : '';
+        setProgress(true, `${prefix}말풍선 찾아서 번역하는 중…${tryLabel}`, 55);
 
         // Long requests: reassure the user instead of looking frozen.
         const slowTimer = setTimeout(() => {
-          if (!state.stopRequested) setProgress(true, `${prefix}조금 오래 걸리네요. 조금만 기다려 주세요...${tryLabel}`, 65);
+          if (!state.stopRequested) setProgress(true, `${prefix}오래 걸리고 있어요. 조금만 기다려 주세요…${tryLabel}`, 65);
         }, 12000);
 
         const reqId = `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -3188,7 +3202,7 @@
           const waitSec = Math.min(90, Math.max(3, Math.round(base)));
           logEvent('info', 'retry_wait', { ...ctx, attempt, waitSec, code: e.code });
           await waitWithCountdown(waitSec, (left) => {
-            setProgress(true, `${prefix}${e.message} ${left}초 뒤 다시 시도 (${attempt}/${MAX_ATTEMPTS - 1})`, 55);
+            setProgress(true, `${prefix}${e.message} ${left}초 뒤에 다시 해 볼게요 (${attempt}/${MAX_ATTEMPTS - 1})`, 55);
           });
         } finally {
           clearTimeout(slowTimer);
@@ -3238,7 +3252,7 @@
             throw new TranslateError('KEY', '개발자 키가 아직 연결 안 돼 있어요. 설정에서 내 키를 넣어 주세요.', false, info);
           }
           if (proxyData.code === 'BLOCKED') {
-            throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.', false, info);
+            throw new TranslateError('BLOCKED', 'Google 안전 정책에 걸려서 이 그림은 번역하지 못했어요.', false, info);
           }
           if (proxyData.code === 'EMPTY' || proxyData.code === 'PARSE') {
             throw new TranslateError(proxyData.code, '번역 결과를 제대로 받지 못했어요.', true, info);
@@ -3324,7 +3338,7 @@
       if (!rawText) {
         const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason;
         if (reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT' || reason === 'OTHER') {
-          throw new TranslateError('BLOCKED', '이 이미지는 Google 안전 정책 때문에 번역이 거부됐어요.', false, { reason, model: modelName });
+          throw new TranslateError('BLOCKED', 'Google 안전 정책에 걸려서 이 그림은 번역하지 못했어요.', false, { reason, model: modelName });
         }
         throw new TranslateError('EMPTY', '번역 결과가 비어 있어요.', true, { reason, model: modelName });
       }
@@ -3491,7 +3505,7 @@
       } else {
         page.bubbles.forEach((b, idx) => {
           const item = document.createElement('div');
-          item.className = 'bg-surface rounded-xl border border-line p-3 space-y-2';
+          item.className = 'bg-surface rounded-xl p-3 space-y-2';
           item.innerHTML = `
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-semibold text-muted truncate">
@@ -3643,13 +3657,13 @@
       [['flash', 'modelFlash'], ['pro', 'modelPro']].forEach(([key, elId]) => {
         const active = state.settings.model === key;
         document.getElementById(elId).className = active
-          ? 'py-2 px-1.5 rounded-lg border border-ink bg-ink text-onink text-[12px] font-semibold transition-colors'
+          ? 'py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
           : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
       });
       const badge = document.getElementById('connectionBadge');
       badge.textContent = hasKey ? '내 키' : '개발자 키';
       badge.className = hasKey
-        ? 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-ink border border-ink text-onink'
+        ? 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary border border-primary text-onprimary'
         : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-paper border border-line text-ink';
       document.getElementById('connectionDesc').textContent = hasKey
         ? `내 키(…${state.settings.apiKey.slice(-4)})로 번역하고 있어요.`
@@ -3660,7 +3674,7 @@
 
       [[true, 'autoModeOn'], [false, 'autoModeOff']].forEach(([on, elId]) => {
         document.getElementById(elId).className = state.settings.autoTranslate === on
-          ? 'py-2 px-1.5 rounded-lg border border-ink bg-ink text-onink text-[12px] font-semibold transition-colors'
+          ? 'py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
           : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
       });
       document.getElementById('autoModeDesc').textContent = state.settings.autoTranslate
