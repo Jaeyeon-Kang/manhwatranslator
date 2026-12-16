@@ -199,10 +199,17 @@
 
         <button
           onclick="pasteImagesFromClipboard()"
-          class="mt-2.5 w-full py-3 px-4 rounded-xl bg-white border border-line active:bg-zinc-100 text-ink text-[14px] font-semibold flex items-center justify-center gap-2"
+          class="mt-2.5 w-full p-4 rounded-2xl bg-white border border-line active:bg-zinc-100 text-left flex items-center gap-3"
         >
-          <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-4 h-4"></i>
-          <span>복사한 사진 붙여넣기</span>
+          <span class="w-10 h-10 rounded-xl bg-ink text-white flex items-center justify-center shrink-0">
+            <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-5 h-5"></i>
+          </span>
+          <span class="min-w-0">
+            <span class="block text-[14px] font-bold text-ink">복사한 사진 붙여넣기</span>
+            <span class="block text-[12px] text-muted leading-snug mt-0.5">
+              다른 앱에서 이미지를 길게 눌러 '복사' → 여기를 누르고 → 뜨는 '붙여넣기'를 한 번 더
+            </span>
+          </span>
         </button>
 
         <div id="recentInline" class="hidden w-full mt-5">
@@ -381,9 +388,31 @@
         </div>
 
         <!-- ==================== 3. HORIZONTAL THUMBNAIL STRIP (Drag-to-Reorder + Append) ==================== -->
-        <div class="shrink-0 px-3 pt-1.5 pb-1.5">
-          <div id="thumbStrip" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            <!-- Rendered by JS: thumbnail cards + '+' append card -->
+        <div class="shrink-0 px-3 pt-1.5 pb-1.5 flex items-center gap-2">
+          <div id="thumbStrip" class="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+            <!-- Rendered by JS: thumbnail cards -->
+          </div>
+          <!-- Pinned: always reachable however many pages there are -->
+          <div class="shrink-0 flex items-center gap-1.5 pl-2 border-l border-line">
+            <button
+              type="button"
+              onclick="triggerFilePicker()"
+              class="w-12 h-16 rounded-lg bg-white border border-dashed border-zinc-300 active:border-ink text-muted active:text-ink flex flex-col items-center justify-center gap-0.5 transition-colors"
+              aria-label="앨범에서 사진 추가"
+            >
+              <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
+              <span class="text-[10px] font-semibold">사진</span>
+            </button>
+            <button
+              id="pasteTile"
+              type="button"
+              onclick="pasteImagesFromClipboard()"
+              class="w-14 h-16 rounded-lg bg-ink active:bg-zinc-800 text-white flex flex-col items-center justify-center gap-0.5 transition-shadow"
+              aria-label="복사한 사진 붙여넣기"
+            >
+              <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-4 h-4"></i>
+              <span class="text-[10px] font-semibold">붙여넣기</span>
+            </button>
           </div>
         </div>
 
@@ -788,7 +817,8 @@
       API_KEY: 'manga_tr_api_key',
       MODEL: 'manga_tr_model',
       TONE: 'manga_tr_tone',
-      FONT_SCALE: 'manga_tr_font_scale'
+      FONT_SCALE: 'manga_tr_font_scale',
+      PASTE_HINT_DONE: 'manga_tr_paste_hint_done' // set after the first successful paste
     };
 
     const state = {
@@ -823,7 +853,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-14d';
+    const APP_VERSION = '2026-12-16';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -1400,6 +1430,9 @@
         showToast('이 브라우저는 붙여넣기 버튼을 지원하지 않아요. "사진 선택"을 이용해 주세요.', 'error');
         return;
       }
+      let hintShown = false;
+      try { hintShown = localStorage.getItem(STORAGE_KEYS.PASTE_HINT_DONE) === '1'; } catch (_) {}
+      if (!hintShown) showToast("아이폰이 띄우는 '붙여넣기'를 한 번 더 눌러 주세요.");
       let items;
       try {
         items = await navigator.clipboard.read();
@@ -1425,8 +1458,26 @@
         showToast('복사된 사진이 없어요. 사진을 길게 눌러 "복사"한 뒤 다시 눌러 주세요.', 'error');
         return;
       }
-      await addImageFiles(files);
+      try { localStorage.setItem(STORAGE_KEYS.PASTE_HINT_DONE, '1'); } catch (_) {}
+      if (await addImageFiles(files, { source: 'paste' })) {
+        lastPasteAt = Date.now();
+        // Show the newest page so the user sees it landed at the end.
+        requestAnimationFrame(() => {
+          const strip = document.getElementById('thumbStrip');
+          strip.scrollLeft = strip.scrollWidth;
+        });
+      }
     }
+
+    // Copy-paste loop: after pasting, the user goes to another app to copy the next image.
+    // When they come back, make the paste button stand out.
+    let lastPasteAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastPasteAt > 15 * 60 * 1000) return;
+      const tile = document.getElementById('pasteTile');
+      tile.classList.add('ring-4', 'ring-amber-300', 'animate-pulse');
+      setTimeout(() => tile.classList.remove('ring-4', 'ring-amber-300', 'animate-pulse'), 4000);
+    });
 
     // Keyboard paste (Cmd/Ctrl+V on a computer or iPad keyboard). Text boxes keep their normal paste.
     function setupPaste() {
@@ -1440,7 +1491,7 @@
           return;
         }
         logEvent('info', 'paste_event', { images: files.length });
-        await addImageFiles(files.map((f, i) => (f.name ? f : clipboardBlobToFile(f, i))));
+        await addImageFiles(files.map((f, i) => (f.name ? f : clipboardBlobToFile(f, i))), { source: 'paste' });
       });
     }
 
@@ -1475,13 +1526,46 @@
       });
     }
 
-    async function addImageFiles(files) {
-      const picked = files.filter((f) => f.type.startsWith('image/'));
+    async function blobHash(blob) {
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+        return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
+      } catch (_) {
+        return `${blob.type}:${blob.size}`; // crypto.subtle unavailable: size is a rough stand-in
+      }
+    }
+
+    // opts.source === 'paste': skip images already in this comic (the clipboard often still holds the last one).
+    // Returns how many pages were added.
+    async function addImageFiles(files, opts = {}) {
+      let picked = files.filter((f) => f.type.startsWith('image/'));
       if (picked.length === 0) {
         showToast('이미지 파일만 불러올 수 있습니다.', 'error');
-        return;
+        return 0;
       }
       await sessionsReady;
+      const hashes = new Map();
+      if (opts.source === 'paste') {
+        const existing = new Set();
+        for (const p of state.pages) {
+          if (!p.hash) p.hash = await blobHash(p.file);
+          existing.add(p.hash);
+        }
+        const fresh = [];
+        for (const f of picked) {
+          const h = await blobHash(f);
+          if (existing.has(h)) continue;
+          existing.add(h);
+          hashes.set(f, h);
+          fresh.push(f);
+        }
+        if (!fresh.length) {
+          logEvent('info', 'paste_duplicate', { count: picked.length });
+          showToast('이미 넣은 사진이에요. 다른 앱에서 다음 장을 복사한 뒤 다시 눌러 주세요.');
+          return 0;
+        }
+        picked = fresh;
+      }
       // Keep the order the photo picker hands over: on iPhone that is the order the photos were tapped.
       // (File names are random IDs like 1E36E3A7-....jpeg, so sorting by name scrambles them.)
       const imageFiles = picked;
@@ -1506,7 +1590,8 @@
             height: dims.height,
             bubbles: [],
             translatedUrl: null,
-            translatedBlob: null
+            translatedBlob: null,
+            hash: hashes.get(file) || null
           });
         } catch (err) {
           console.error('이미지 로드 실패:', err);
@@ -1524,7 +1609,15 @@
       if (!document.getElementById('managerSheet').classList.contains('hidden')) {
         renderManagerGrid();
       }
-      showToast(`${imageFiles.length}장 추가되었습니다.`);
+      if (opts.source === 'paste') {
+        const last = state.pages.length;
+        showToast(imageFiles.length > 1
+          ? `${last - imageFiles.length + 1}~${last}번째 장 추가 · 다음 장도 복사해서 또 붙여넣기`
+          : `${last}번째 장 추가 · 다음 장도 복사해서 또 붙여넣기`);
+      } else {
+        showToast(`${imageFiles.length}장 추가되었습니다.`);
+      }
+      return imageFiles.length;
     }
 
     function loadImageDimensions(url) {
@@ -2314,17 +2407,6 @@
         attachPointerReorder(card, idx, 'data-thumb-index', () => goToPage(idx));
         strip.appendChild(card);
       });
-
-      // Append '+' card
-      const addCard = document.createElement('button');
-      addCard.type = 'button';
-      addCard.onclick = triggerFilePicker;
-      addCard.className = 'shrink-0 w-12 h-16 rounded-lg bg-white border border-dashed border-zinc-300 active:border-ink text-muted active:text-ink flex flex-col items-center justify-center gap-0.5 transition-colors';
-      addCard.innerHTML = `
-        <i data-lucide="plus" stroke-width="1.75" class="w-4 h-4"></i>
-        <span class="text-[10px] font-semibold">추가</span>
-      `;
-      strip.appendChild(addCard);
     }
 
     // =========================================================================
