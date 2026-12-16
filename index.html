@@ -224,50 +224,38 @@
       <!-- ========== STATE 2: MULTI-PAGE VIEWER ========== -->
       <section id="viewerState" class="hidden flex-1 flex flex-col min-h-0 overflow-hidden">
 
-        <!-- Sub-toolbar: File name + Compare / Edit / Fullscreen tools -->
-        <div class="px-3.5 pt-2 pb-1.5 flex items-center justify-between gap-2 shrink-0">
-          <span id="fileNameLabel" class="text-[12px] font-medium text-muted truncate min-w-0">page_01.png</span>
-
-          <div class="flex items-center gap-1.5 shrink-0">
-            <div id="translatedTools" class="hidden flex items-center gap-1.5 shrink-0">
-              <!-- Hold vs Slider Segmented Control -->
-              <div class="bg-[#E8E6E0] p-0.5 rounded-lg flex items-center">
-                <button
-                  id="modeHoldBtn"
-                  onclick="setCompareMode('hold')"
-                  class="px-2 py-1 rounded-md text-[11px] font-semibold transition-colors bg-white text-ink"
-                >
-                  꾹 눌러 비교
-                </button>
-                <button
-                  id="modeSliderBtn"
-                  onclick="setCompareMode('slider')"
-                  class="px-2 py-1 rounded-md text-[11px] font-semibold transition-colors text-muted"
-                >
-                  슬라이더
-                </button>
-              </div>
-
-              <!-- Edit Bubbles Button -->
-              <button
-                onclick="openEditSheet()"
-                class="h-7 px-2.5 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[11px] font-semibold flex items-center gap-1 transition-colors"
-              >
-                <i data-lucide="pencil" stroke-width="1.75" class="w-3 h-3"></i>
-                <span>대사 편집</span>
-              </button>
-            </div>
-
-            <!-- Fullscreen Button -->
+        <!-- Sub-toolbar: Compare / Edit / Fullscreen (44px tall touch targets) -->
+        <div class="px-3 pt-2 pb-1.5 flex items-center justify-end gap-2 shrink-0">
+          <div id="translatedTools" class="hidden flex-1 grid grid-cols-2 gap-2 min-w-0">
+            <!-- Original vs translation slider (long-press on the image also shows the original) -->
             <button
-              onclick="openFullscreen()"
-              class="h-7 px-2 rounded-lg bg-white border border-line text-ink active:bg-zinc-100 text-[11px] font-semibold flex items-center gap-1 transition-colors"
-              aria-label="전체화면"
+              id="compareToggleBtn"
+              onclick="toggleCompareSlider()"
+              class="h-11 px-2 rounded-xl bg-white border border-line text-ink active:bg-zinc-100 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
             >
-              <i data-lucide="maximize-2" stroke-width="1.75" class="w-3 h-3"></i>
-              <span>전체화면</span>
+              <i data-lucide="columns-2" stroke-width="1.75" class="w-4 h-4 shrink-0"></i>
+              <span id="compareToggleLabel">원본 비교</span>
+            </button>
+
+            <!-- Edit Bubbles Button -->
+            <button
+              onclick="openEditSheet()"
+              class="h-11 px-2 rounded-xl bg-white border border-line text-ink active:bg-zinc-100 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <i data-lucide="pencil" stroke-width="1.75" class="w-4 h-4 shrink-0"></i>
+              <span>대사 편집</span>
             </button>
           </div>
+
+          <!-- Fullscreen Button -->
+          <button
+            onclick="openFullscreen()"
+            class="h-11 px-3 rounded-xl bg-white border border-line text-ink active:bg-zinc-100 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0"
+            aria-label="전체화면"
+          >
+            <i data-lucide="maximize-2" stroke-width="1.75" class="w-4 h-4"></i>
+            <span>전체화면</span>
+          </button>
         </div>
 
         <!-- Main Image Stage -->
@@ -369,11 +357,27 @@
           </div>
         </div>
 
+        <!-- Batch stopped: reason stays visible until resumed -->
+        <div id="pausedBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2.5">
+          <i data-lucide="pause-circle" stroke-width="1.75" class="w-4 h-4 text-amber-700 shrink-0"></i>
+          <div class="flex-1 min-w-0">
+            <p id="pausedReason" class="text-[12px] font-semibold text-ink leading-snug break-keep"></p>
+            <p id="pausedRemaining" class="text-[11px] text-zinc-600 mt-0.5"></p>
+          </div>
+          <button
+            onclick="runBatchTranslation()"
+            class="h-9 px-3 rounded-lg bg-ink active:bg-zinc-800 text-white text-[12px] font-semibold flex items-center gap-1 shrink-0"
+          >
+            <i data-lucide="play" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+            <span>이어서</span>
+          </button>
+        </div>
+
         <!-- Batch progress: slim bar so the page being read stays visible -->
         <div id="batchBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-white border border-line flex items-center gap-2.5">
           <i data-lucide="loader-2" stroke-width="1.75" class="w-4 h-4 text-ink animate-spin shrink-0"></i>
           <div class="flex-1 min-w-0">
-            <p id="batchProgressText" class="text-[12px] font-semibold text-ink truncate">번역 중...</p>
+            <p id="batchProgressText" class="text-[12px] font-semibold text-ink leading-snug break-keep">번역 중...</p>
             <div class="mt-1 w-full h-1 bg-[#E5E4DF] rounded-full overflow-hidden">
               <div id="batchProgressFill" class="h-full bg-ink rounded-full transition-all duration-300" style="width: 0%;"></div>
             </div>
@@ -434,12 +438,19 @@
         </button>
 
         <button
+          id="translateThisBtn"
           onclick="runCurrentTranslation()"
           class="flex-1 min-h-[48px] px-4 rounded-xl bg-ink active:bg-zinc-800 text-white text-[14px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
         >
           <i data-lucide="languages" stroke-width="1.75" class="w-4 h-4"></i>
           <span>이 페이지 번역</span>
         </button>
+
+        <!-- Shown instead of the buttons above while a batch is translating -->
+        <div id="barRunningNote" class="hidden flex-1 min-h-[48px] px-4 rounded-xl bg-paper border border-line text-muted text-[13px] font-semibold flex items-center justify-center gap-1.5">
+          <i data-lucide="loader-2" stroke-width="1.75" class="w-4 h-4 animate-spin"></i>
+          <span id="barRunningText">번역 중 · 이 페이지도 차례가 되면 바뀌어요</span>
+        </div>
       </div>
 
       <!-- Translated Current Page -->
@@ -846,6 +857,7 @@
       stopRequested: false, // user pressed 일시정지 during a translation run
       activeAbort: null, // AbortController of the in-flight request
       batchPaused: false, // a batch stopped early and can be resumed
+      pauseReason: '', // why it stopped (shown in the paused bar)
       batchPage: null, // page the batch is translating now; the viewer stays where the user is
       sessionId: null, // current comic ("내 만화" entry), saved to IndexedDB
       sessionCreatedAt: 0,
@@ -866,7 +878,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-16b';
+    const APP_VERSION = '2026-12-16c';
     const REPO_URL = 'https://github.com/Jaeyeon-Kang/manhwatranslator';
     const LOG_KEY = 'manga_tr_log_v1';
     const LOG_MAX = 300;
@@ -2147,6 +2159,10 @@
       renderUI();
     }
 
+    function toggleCompareSlider() {
+      setCompareMode(state.compareMode === 'slider' ? 'hold' : 'slider');
+    }
+
     function setupTouchSlider() {
       const area = document.getElementById('sliderArea');
       let dragging = false;
@@ -2323,20 +2339,16 @@
       const translatedCount = total - untranslatedCount;
 
       document.getElementById('headerPageCount').textContent = `${state.currentIndex + 1} / ${total}`;
-      document.getElementById('fileNameLabel').textContent = page.name;
-
-      // Translated tools (Hold/Slider + Edit)
+      // Translated tools (compare slider + edit)
       document.getElementById('translatedTools').classList.toggle('hidden', !isTranslated);
-
-      const modeHoldBtn = document.getElementById('modeHoldBtn');
-      const modeSliderBtn = document.getElementById('modeSliderBtn');
-      if (state.compareMode === 'hold') {
-        modeHoldBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors bg-white text-ink';
-        modeSliderBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors text-muted';
-      } else {
-        modeHoldBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors text-muted';
-        modeSliderBtn.className = 'px-2 py-1 rounded-md text-[11px] font-semibold transition-colors bg-white text-ink';
-      }
+      const sliderOn = state.compareMode === 'slider';
+      const compareBtn = document.getElementById('compareToggleBtn');
+      compareBtn.classList.toggle('bg-ink', sliderOn);
+      compareBtn.classList.toggle('text-white', sliderOn);
+      compareBtn.classList.toggle('border-ink', sliderOn);
+      compareBtn.classList.toggle('bg-white', !sliderOn);
+      compareBtn.classList.toggle('text-ink', !sliderOn);
+      document.getElementById('compareToggleLabel').textContent = sliderOn ? '비교 닫기' : '원본 비교';
 
       // Main Image vs Slider
       const holdArea = document.getElementById('holdImageArea');
@@ -2393,8 +2405,24 @@
       document.getElementById('barTranslated').classList.toggle('hidden', !isTranslated);
 
       const batchTargetCount = nextBatchTargets().length;
-      document.getElementById('translateAllBtnA').classList.toggle('hidden', (total <= 1 && !state.batchPaused) || batchTargetCount === 0);
-      document.getElementById('translateAllBtnB').classList.toggle('hidden', batchTargetCount === 0);
+      const batchRunning = Boolean(state.batchPage);
+      document.getElementById('translateAllBtnA').classList.toggle('hidden', batchRunning || (total <= 1 && !state.batchPaused) || batchTargetCount === 0);
+      document.getElementById('translateAllBtnB').classList.toggle('hidden', batchRunning || batchTargetCount === 0);
+      document.getElementById('translateThisBtn').classList.toggle('hidden', batchRunning);
+      document.getElementById('barRunningNote').classList.toggle('hidden', !batchRunning);
+      if (batchRunning) {
+        document.getElementById('barRunningText').textContent = page === state.batchPage
+          ? '이 페이지 번역 중이에요'
+          : '번역 중 · 이 페이지도 차례가 되면 바뀌어요';
+      }
+
+      // Why a batch stopped, kept on screen until it is resumed
+      const showPaused = !state.isBusy && state.batchPaused && batchTargetCount > 0;
+      document.getElementById('pausedBar').classList.toggle('hidden', !showPaused);
+      if (showPaused) {
+        document.getElementById('pausedReason').textContent = state.pauseReason || '번역이 멈춰 있어요.';
+        document.getElementById('pausedRemaining').textContent = `남은 ${batchTargetCount}장 · '이어서'를 누르면 계속해요`;
+      }
       document.getElementById('translateAllLabelA').textContent = state.batchPaused ? `이어서 번역 (${batchTargetCount})` : '전체 번역';
       document.getElementById('translateAllLabelB').textContent = state.batchPaused ? `이어서 (${batchTargetCount})` : '남은 번역';
       document.getElementById('saveAllBtn').classList.toggle('hidden', translatedCount <= 1);
@@ -2459,10 +2487,10 @@
             type="button"
             data-delete-btn="true"
             onclick="deletePage(${idx})"
-            class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 active:bg-red-600 text-white flex items-center justify-center"
+            class="absolute top-1 right-1 w-9 h-9 rounded-full bg-black/60 active:bg-red-600 text-white flex items-center justify-center"
             aria-label="삭제"
           >
-            <i data-lucide="x" stroke-width="2" class="w-3.5 h-3.5"></i>
+            <i data-lucide="x" stroke-width="2" class="w-4 h-4"></i>
           </button>
         `;
 
@@ -2478,10 +2506,7 @@
 
     function deletePage(index) {
       const removed = state.pages.splice(index, 1)[0];
-      if (removed) {
-        URL.revokeObjectURL(removed.originalUrl);
-        if (removed.translatedUrl) URL.revokeObjectURL(removed.translatedUrl);
-      }
+      if (!removed) return;
       if (state.currentIndex >= state.pages.length) {
         state.currentIndex = Math.max(0, state.pages.length - 1);
       }
@@ -2491,6 +2516,38 @@
       } else {
         renderManagerGrid();
       }
+
+      // Keep the images around for a few seconds so the delete can be undone.
+      let undone = false;
+      const UNDO_MS = 6000;
+      setTimeout(() => {
+        if (undone) return;
+        URL.revokeObjectURL(removed.originalUrl);
+        if (removed.translatedUrl) URL.revokeObjectURL(removed.translatedUrl);
+      }, UNDO_MS + 500);
+      showUndoToast(`${index + 1}번째 페이지를 지웠어요.`, UNDO_MS, () => {
+        undone = true;
+        state.pages.splice(Math.min(index, state.pages.length), 0, removed);
+        state.currentIndex = state.pages.indexOf(removed);
+        renderUI();
+        if (!document.getElementById('managerSheet').classList.contains('hidden')) renderManagerGrid();
+        logEvent('info', 'page_delete_undone', { page: index + 1 });
+      });
+    }
+
+    function showUndoToast(message, ms, onUndo) {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-ink text-white text-[13px] font-semibold shadow-lg flex items-center gap-3';
+      el.innerHTML = `<span></span><button type="button" class="h-8 px-3 rounded-lg bg-white text-ink text-[12px] font-bold">되돌리기</button>`;
+      el.querySelector('span').textContent = message;
+      const close = () => el.remove();
+      el.querySelector('button').addEventListener('click', () => {
+        close();
+        onUndo();
+      });
+      container.appendChild(el);
+      setTimeout(close, ms);
     }
 
     function handleClearAllClick() {
@@ -2674,6 +2731,7 @@
         const remaining = nextBatchTargets();
         state.batchPaused = remaining.length > 0;
         const nextNo = remaining.length ? state.pages.indexOf(remaining[0]) + 1 : null;
+        state.pauseReason = err instanceof PausedError ? '일시정지했어요.' : `멈췄어요: ${err.message}`;
         if (err instanceof PausedError) {
           logEvent('info', 'batch_paused', { reason: 'user', done, remaining: remaining.length, nextPage: nextNo });
           showToast(nextNo ? `일시정지했어요. '이어서 번역'을 누르면 ${nextNo}번째부터 이어가요.` : '일시정지했어요.');
@@ -2931,7 +2989,7 @@
           const waitSec = Math.min(90, Math.max(3, Math.round(base)));
           logEvent('info', 'retry_wait', { ...ctx, attempt, waitSec, code: e.code });
           await waitWithCountdown(waitSec, (left) => {
-            setProgress(true, `${prefix}${e.message} ${left}초 뒤 자동으로 다시 시도할게요 (${attempt}/${MAX_ATTEMPTS - 1})`, 55);
+            setProgress(true, `${prefix}${e.message} ${left}초 뒤 다시 시도 (${attempt}/${MAX_ATTEMPTS - 1})`, 55);
           });
         } finally {
           clearTimeout(slowTimer);
@@ -3313,6 +3371,24 @@
     async function saveAllTranslated() {
       const translatedPages = state.pages.filter((p) => p.translatedBlob);
       if (translatedPages.length === 0) return;
+
+      // iPhone: one share sheet with every page ("이미지 N개 저장" puts them in Photos).
+      // Repeated <a download> clicks mostly fail there and would land in the Files app anyway.
+      const files = translatedPages.map((p, i) => new File(
+        [p.translatedBlob],
+        `${String(i + 1).padStart(2, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.png`,
+        { type: 'image/png' }
+      ));
+      try {
+        if (navigator.canShare && navigator.canShare({ files })) {
+          logEvent('info', 'save_all_share', { count: files.length });
+          await navigator.share({ files, title: `번역본 ${files.length}장` });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        logEvent('warn', 'save_all_share_failed', { name: err?.name, message: String(err?.message || err).slice(0, 200) });
+      }
 
       for (let i = 0; i < translatedPages.length; i++) {
         const p = translatedPages[i];
