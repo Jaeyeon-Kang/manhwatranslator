@@ -626,6 +626,7 @@
           <p class="mt-5 text-[13px] font-bold text-ink">참고하세요</p>
           <ul class="mt-1.5 space-y-1.5 text-[13px] text-muted leading-relaxed list-disc pl-5">
             <li>번역은 무료 Gemini 키 하나를 함께 사용합니다. 사용자가 몰리거나 한 번에 많이 번역하면 느려질 수 있습니다. 내 키를 넣으면 더 빠르게 쓸 수 있습니다. 방법은 '내 AI 키 넣기'를 참고하세요.</li>
+            <li>iPhone에서는 다른 앱으로 이동하면 번역이 잠시 멈춥니다. 앱으로 돌아오면 바로 이어서 번역합니다.</li>
             <li>추가한 그림은 내 폰에서만 볼 수 있습니다. 다른 사람은 볼 수 없으니 안심하세요.</li>
 </ul>
         </div>
@@ -923,6 +924,7 @@
             </dl>
             <ul class="space-y-1.5 text-[12px] text-muted leading-relaxed list-disc pl-4">
               <li>번역은 무료 Gemini 키 하나를 함께 사용합니다. 사용자가 몰리거나 한 번에 많이 번역하면 느려질 수 있습니다. 내 키를 넣으면 더 빠르게 쓸 수 있습니다. 방법은 '내 AI 키 넣기'를 참고하세요.</li>
+              <li>iPhone에서는 다른 앱으로 이동하면 번역이 잠시 멈춥니다. 앱으로 돌아오면 바로 이어서 번역합니다.</li>
               <li>추가한 그림은 내 폰에서만 볼 수 있습니다. 다른 사람은 볼 수 없으니 안심하세요.</li>
                             <li>홈 화면에 추가하면 앱처럼 사용할 수 있습니다. Safari 아래 공유 버튼에서 '홈 화면에 추가'를 누르세요.</li>
             </ul>
@@ -1071,10 +1073,14 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-16i';
+    const APP_VERSION = '2026-12-22a';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
+      { date: '2026-12-22', items: [
+        '번역 중에 다른 앱으로 이동했다가 돌아오면, 기다리지 않고 바로 이어서 번역합니다.',
+        '다른 앱에 다녀와도 번역이 일시정지되지 않습니다.',
+      ] },
       { date: '2026-12-16', items: [
         "'모두 삭제' 확인 버튼의 글자가 버튼 밖으로 넘치던 문제를 수정했습니다.",
         '새 버전이 나오면 앱으로 돌아올 때 자동으로 적용됩니다.',
@@ -1224,7 +1230,23 @@
     window.addEventListener('unhandledrejection', (e) => {
       logEvent('error', 'unhandled_rejection', { message: String(e.reason?.message || e.reason).slice(0, 300), stack: String(e.reason?.stack || '').slice(0, 500) });
     });
+    // iPhone freezes a web app about 3 seconds after you switch away and cuts any request in flight.
+    // A request cut off that way is not a real failure: wait until the app is back, then retry at once.
+    let hiddenCount = 0;
+    function waitUntilVisible() {
+      if (document.visibilityState === 'visible') return Promise.resolve();
+      return new Promise((resolve) => {
+        const onChange = () => {
+          if (document.visibilityState !== 'visible') return;
+          document.removeEventListener('visibilitychange', onChange);
+          resolve();
+        };
+        document.addEventListener('visibilitychange', onChange);
+      });
+    }
+
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') hiddenCount++;
       if (document.visibilityState === 'hidden' && state.sessionId) flushSave(); // iOS may close the page while hidden
       if (document.visibilityState === 'visible') checkForUpdate();
       if (state.isBusy) logEvent('info', 'visibility_change', { visibility: document.visibilityState });
@@ -3181,7 +3203,7 @@
         if (timedOut) {
           throw new TranslateError('TIMEOUT', `${REQUEST_TIMEOUT_MS / 1000}초 동안 응답이 없습니다.`, true);
         }
-        throw new TranslateError('NETWORK', '연결이 끊어졌습니다. 화면이 꺼지거나 다른 앱으로 이동하면 연결이 끊어질 수 있습니다.', true, {
+        throw new TranslateError('NETWORK', '연결이 끊어졌습니다.', true, {
           message: String(err?.message || err).slice(0, 200)
         });
       } finally {
@@ -3241,6 +3263,7 @@
 
         const reqId = `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
         const started = Date.now();
+        const hiddenAtStart = hiddenCount;
         state.lastRequestAt = started;
         try {
           const result = await callGeminiVision(base64Data, mimeType, reqId);
@@ -3269,6 +3292,15 @@
             visibility: document.visibilityState,
             minGapMs: state.minGapMs
           });
+          const cutByLeaving = (e.code === 'NETWORK' || e.code === 'TIMEOUT')
+            && (document.visibilityState === 'hidden' || hiddenCount !== hiddenAtStart);
+          if (cutByLeaving) {
+            logEvent('info', 'request_cut_by_leaving', { ...ctx, attempt, reqId, code: e.code });
+            setProgress(true, `${prefix}앱으로 돌아오면 이어서 번역합니다`, 50);
+            await waitUntilVisible();
+            attempt--; // leaving the app does not use up a retry
+            continue;
+          }
           if (e.code === 429 && e.retryable) {
             state.minGapMs = Math.min(MAX_GAP_MS, Math.max(6000, state.minGapMs * 2));
           }
