@@ -165,7 +165,7 @@
           </span>
           <span class="text-[16px] font-extrabold tracking-tight text-ink truncate">말풍선 번역기</span>
         </span>
-        <span id="headerPageCount" class="hidden text-[12px] font-semibold text-muted tabular-nums px-2 py-0.5 rounded-md bg-surface">
+        <span id="headerPageCount" class="shrink-0 whitespace-nowrap hidden text-[12px] font-semibold text-muted tabular-nums px-2 py-0.5 rounded-md bg-surface">
           1 / 1
         </span>
       </div>
@@ -680,10 +680,15 @@
 
         <div class="px-4 py-2.5 flex items-center justify-between gap-3 border-b border-line shrink-0">
           <div class="min-w-0">
-            <h2 class="text-[15px] font-bold text-ink">페이지 정리</h2>
-            <p class="text-[11px] text-muted">길게 누른 채 끌면 순서를 바꿀 수 있습니다</p>
+            <h2 id="managerTitle" class="text-[15px] font-bold text-ink">페이지 정리</h2>
+            <p id="managerHint" class="text-[11px] text-muted">길게 누른 채 끌면 순서를 바꿀 수 있습니다</p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              id="selectModeBtn"
+              onclick="setManagerSelecting(!managerSelecting)"
+              class="h-8 px-2.5 shrink-0 whitespace-nowrap rounded-lg bg-surface text-ink active:bg-ink/10 text-[12px] font-semibold"
+            >선택</button>
             <button
               id="clearAllBtn"
               onclick="handleClearAllClick()"
@@ -697,13 +702,20 @@
           </div>
         </div>
 
-        <div class="p-4 overflow-y-auto flex-1">
+        <div id="managerScroll" class="p-4 overflow-y-auto flex-1">
           <div id="managerGrid" class="grid grid-cols-3 gap-2.5">
             <!-- Rendered by JS -->
           </div>
         </div>
 
-        <div class="p-3.5 pt-2.5 bg-paper border-t border-line safe-bottom shrink-0 flex gap-2">
+        <div id="managerSelectBar" class="hidden p-3.5 pt-2.5 bg-paper border-t border-line safe-bottom shrink-0">
+          <div class="flex gap-2">
+            <button data-move-btn onclick="moveSelectedPages(0)" class="flex-1 min-h-[46px] rounded-xl bg-paper border border-line active:bg-ink/10 text-ink text-[14px] font-semibold disabled:opacity-40">맨 앞으로</button>
+            <button data-move-btn onclick="moveSelectedPages(state.pages.length)" class="flex-1 min-h-[46px] rounded-xl bg-paper border border-line active:bg-ink/10 text-ink text-[14px] font-semibold disabled:opacity-40">맨 뒤로</button>
+            <button onclick="setManagerSelecting(false)" class="flex-1 min-h-[46px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold">선택 완료</button>
+          </div>
+        </div>
+        <div id="managerBar" class="p-3.5 pt-2.5 bg-paper border-t border-line safe-bottom shrink-0 flex gap-2">
           <button
             onclick="triggerFilePicker()"
             class="flex-1 min-h-[46px] rounded-xl bg-paper border border-line active:bg-ink/10 text-ink text-[14px] font-semibold flex items-center justify-center gap-1.5"
@@ -940,6 +952,19 @@
       </div>
     </div>
 
+    <!-- ==================== ZENKAI POPUP (looks like an ad, shown once per phone) ==================== -->
+    <div id="zenkaiPopup" tabindex="-1" class="hidden outline-none fixed inset-0 z-[65] bg-black/60 flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-labelledby="zenkaiText">
+      <div class="w-full max-w-[340px] rounded-2xl overflow-hidden bg-paper shadow-2xl">
+        <div class="relative bg-black">
+          <div id="zenkaiStrip" class="flex overflow-x-auto snap-x snap-mandatory no-scrollbar aspect-[4/3]" style="overscroll-behavior: contain;"></div>
+          <span class="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold pointer-events-none">AD</span>
+          <span id="zenkaiCount" class="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px] font-semibold tabular-nums pointer-events-none"></span>
+        </div>
+        <p id="zenkaiText" class="px-5 py-5 text-center text-[16px] font-bold text-ink leading-relaxed">광고 대신 젠카이를 보여드립니다.<br />감사합니다.</p>
+        <button id="zenkaiClose" onclick="closeZenkai()" class="w-full min-h-[52px] border-t border-line text-ink active:bg-ink/10 text-[15px] font-semibold">닫기</button>
+      </div>
+    </div>
+
     <!-- ==================== 8. FULLSCREEN VIEWER MODAL ==================== -->
     <div id="fullscreenModal" class="hidden fixed inset-0 z-[60] bg-[#09090B] flex flex-col select-none">
 
@@ -1073,10 +1098,15 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-22b';
+    const APP_VERSION = '2026-12-23a';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
+      { date: '2026-12-23', items: [
+        "'페이지 정리'에서 여러 장을 선택해 한꺼번에 끌어 옮길 수 있습니다.",
+        '선택한 페이지를 맨 앞이나 맨 뒤로 바로 옮길 수 있습니다.',
+        '끌 때 들어갈 자리가 선으로 표시되고, 화면 끝에서는 자동으로 스크롤됩니다.',
+      ] },
       { date: '2026-12-22', items: [
         "번역할 사진을 서버로 먼저 보냅니다. '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 서버에서 번역이 계속됩니다.",
         '번역 중에 다른 앱으로 이동했다가 돌아오면, 기다리지 않고 바로 이어서 번역합니다.',
@@ -1650,6 +1680,7 @@
       setupFileInput();
       setupFileDragDrop();
       setupPaste();
+      setupManagerDrag();
       setupViewerGestures();
       setupFullscreenGestures();
       setupTouchSlider();
@@ -2581,6 +2612,9 @@
         }, 240);
       });
 
+      // Without this iPhone turns the drag into a scroll and cancels it.
+      el.addEventListener('touchmove', (e) => { if (dragging && e.cancelable) e.preventDefault(); }, { passive: false });
+
       const onMove = (e) => {
         if (pointerId !== e.pointerId) return;
         const dx = e.clientX - startX;
@@ -2785,26 +2819,52 @@
     function openPageManager() {
       state.clearConfirmPending = false;
       updateClearAllBtnUI();
-      renderManagerGrid();
+      setManagerSelecting(false);
       openSheet('managerSheet');
     }
 
+    let managerSelecting = false;
+    const managerSelected = new Set(); // page ids
+
+    function setManagerSelecting(on) {
+      managerSelecting = on;
+      managerSelected.clear();
+      document.getElementById('selectModeBtn').textContent = on ? '취소' : '선택';
+      document.getElementById('clearAllBtn').classList.toggle('hidden', on);
+      document.getElementById('managerBar').classList.toggle('hidden', on);
+      document.getElementById('managerSelectBar').classList.toggle('hidden', !on);
+      renderManagerGrid();
+    }
+
     function renderManagerGrid() {
+      const count = managerSelected.size;
+      document.getElementById('managerTitle').textContent = !managerSelecting ? '페이지 정리' : count ? `${count}장 선택` : '페이지 선택';
+      document.getElementById('managerHint').textContent = !managerSelecting
+        ? '길게 누른 채 끌면 순서를 바꿀 수 있습니다'
+        : count ? '선택한 페이지를 길게 눌러 함께 끄세요' : '옮길 페이지를 모두 누르세요';
+      document.querySelectorAll('[data-move-btn]').forEach((b) => { b.disabled = count === 0; });
+
       const grid = document.getElementById('managerGrid');
       grid.innerHTML = '';
 
       state.pages.forEach((p, idx) => {
-        const isActive = idx === state.currentIndex;
+        const selected = managerSelected.has(p.id);
+        const highlighted = managerSelecting ? selected : idx === state.currentIndex;
         const card = document.createElement('div');
         card.setAttribute('data-manager-index', idx);
-        card.className = `relative aspect-[3/4] rounded-xl overflow-hidden bg-surface border-2 select-none cursor-grab ${
-          isActive ? 'border-primary' : 'border-line'
+        card.className = `relative aspect-[3/4] rounded-xl bg-surface border-2 select-none cursor-grab ${
+          highlighted ? 'border-primary' : 'border-line'
         }`;
+        card.style.webkitTouchCallout = 'none';
 
         card.innerHTML = `
-          <img src="${p.translatedUrl || p.originalUrl}" alt="페이지 ${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
+          <img src="${p.translatedUrl || p.originalUrl}" alt="페이지 ${idx + 1}" class="w-full h-full object-cover rounded-[10px] pointer-events-none" />
           <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-ink/80 text-onink text-[10px] font-bold tabular-nums">${idx + 1}</span>
           ${p.translatedUrl ? '<span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-surface/90 text-ink text-[10px] font-semibold">번역됨</span>' : ''}
+          ${managerSelecting ? `
+          <span class="absolute top-1.5 right-1.5 w-7 h-7 rounded-full border-2 flex items-center justify-center ${selected ? 'bg-primary border-onprimary text-onprimary' : 'bg-black/30 border-white'}">
+            ${selected ? '<i data-lucide="check" stroke-width="3" class="w-4 h-4"></i>' : ''}
+          </span>` : `
           <button
             type="button"
             data-delete-btn="true"
@@ -2813,17 +2873,160 @@
             aria-label="삭제"
           >
             <i data-lucide="x" stroke-width="2" class="w-4 h-4"></i>
-          </button>
+          </button>`}
         `;
-
-        attachPointerReorder(card, idx, 'data-manager-index', () => {
-          goToPage(idx);
-          closeSheet('managerSheet');
-        });
+        if (managerSelecting) {
+          card.setAttribute('role', 'checkbox');
+          card.setAttribute('aria-checked', String(selected));
+          card.setAttribute('aria-label', `페이지 ${idx + 1}`);
+        }
         grid.appendChild(card);
       });
 
       lucide.createIcons();
+    }
+
+    function onManagerCardTap(page) {
+      if (managerSelecting) {
+        if (!managerSelected.delete(page.id)) managerSelected.add(page.id);
+        renderManagerGrid();
+        return;
+      }
+      goToPage(state.pages.indexOf(page));
+      closeSheet('managerSheet');
+    }
+
+    // Moves the given pages together, keeping their order, to the gap before index `gap` (0..length).
+    function movePages(ids, gap) {
+      const before = state.pages.map((p) => p.id).join();
+      const current = getCurrentPage();
+      const moving = state.pages.filter((p) => ids.has(p.id));
+      const head = state.pages.slice(0, gap).filter((p) => !ids.has(p.id));
+      const tail = state.pages.slice(gap).filter((p) => !ids.has(p.id));
+      state.pages = [...head, ...moving, ...tail];
+      if (current) state.currentIndex = state.pages.indexOf(current);
+      if (state.pages.map((p) => p.id).join() === before) return;
+      renderUI();
+      renderManagerGrid();
+      logEvent('info', 'pages_moved', { count: moving.length, to: head.length + 1 });
+      showToast(moving.length > 1 ? `${moving.length}장을 함께 옮겼습니다.` : '순서를 변경했습니다.');
+    }
+
+    function moveSelectedPages(gap) {
+      movePages(managerSelected, gap);
+      document.getElementById('managerScroll').scrollTop = gap === 0 ? 0 : 1e6;
+    }
+
+    // Long-press and drag in the page manager. Dragging a selected page takes every selected page along.
+    function setupManagerDrag() {
+      const grid = document.getElementById('managerGrid');
+      const scroller = document.getElementById('managerScroll');
+      const line = document.createElement('div');
+      line.id = 'managerDropLine';
+      line.className = 'hidden fixed w-1 rounded-full bg-primary pointer-events-none z-[90]';
+      document.body.appendChild(line);
+      let press = null; // { id, page, card, x, y, timer }
+      let drag = null;  // { ids, ghost, gap, raf }
+
+      const start = () => {
+        const { page, card } = press;
+        const ids = managerSelecting && managerSelected.has(page.id) ? new Set(managerSelected) : new Set([page.id]);
+        const rect = card.getBoundingClientRect();
+        const ghost = card.cloneNode(true);
+        ghost.classList.add('drag-ghost');
+        ghost.style.position = 'fixed'; // the card's own "relative" class would win otherwise
+        ghost.style.overflow = 'visible';
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+        if (ids.size > 1) {
+          ghost.style.boxShadow = '6px 6px 0 -1px rgb(var(--c-surface)), 6px 6px 0 0 rgb(var(--c-muted)), 12px 12px 0 -1px rgb(var(--c-surface)), 12px 12px 0 0 rgb(var(--c-muted))';
+          const badge = document.createElement('span');
+          badge.className = 'absolute -top-3 -right-3 min-w-[32px] h-8 px-2 rounded-full bg-primary text-onprimary text-[14px] font-bold flex items-center justify-center';
+          badge.textContent = ids.size;
+          ghost.appendChild(badge);
+        }
+        document.body.appendChild(ghost);
+        grid.querySelectorAll('[data-manager-index]').forEach((c) => {
+          if (ids.has(state.pages[c.dataset.managerIndex]?.id)) c.style.opacity = '0.3';
+        });
+        drag = { ids, ghost, gap: null, raf: 0 };
+        if (navigator.vibrate) navigator.vibrate(15);
+        tick();
+      };
+
+      const update = () => {
+        const { x, y } = press;
+        drag.ghost.style.left = `${x - drag.ghost.offsetWidth / 2}px`;
+        drag.ghost.style.top = `${y - drag.ghost.offsetHeight / 2}px`;
+        // The nearest card decides; its left or right half decides before or after.
+        let best = null;
+        for (const c of grid.children) {
+          const r = c.getBoundingClientRect();
+          const dist = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+          if (!best || dist < best.dist) best = { dist, r, i: Number(c.dataset.managerIndex) };
+        }
+        const after = x > best.r.left + best.r.width / 2;
+        drag.gap = best.i + (after ? 1 : 0);
+        const area = scroller.getBoundingClientRect();
+        const top = Math.max(best.r.top, area.top);
+        const bottom = Math.min(best.r.bottom, area.bottom);
+        line.classList.toggle('hidden', bottom <= top);
+        line.style.left = `${(after ? best.r.right + 5 : best.r.left - 5) - 2}px`;
+        line.style.top = `${top}px`;
+        line.style.height = `${Math.max(0, bottom - top)}px`;
+      };
+
+      // Keeps scrolling while the finger rests near the top or bottom edge.
+      const tick = () => {
+        if (!drag) return;
+        const area = scroller.getBoundingClientRect();
+        const EDGE = 70;
+        const up = area.top + EDGE - press.y;
+        const down = press.y - (area.bottom - EDGE);
+        if (up > 0) scroller.scrollTop -= Math.min(16, 2 + up / 5);
+        else if (down > 0) scroller.scrollTop += Math.min(16, 2 + down / 5);
+        update();
+        drag.raf = requestAnimationFrame(tick);
+      };
+
+      const finish = (e, dropped) => {
+        if (!press || e.pointerId !== press.id) return;
+        clearTimeout(press.timer);
+        const { page } = press;
+        const was = drag;
+        if (was) {
+          cancelAnimationFrame(was.raf);
+          was.ghost.remove();
+          line.classList.add('hidden');
+          grid.querySelectorAll('[data-manager-index]').forEach((c) => { c.style.opacity = ''; });
+        }
+        press = null;
+        drag = null;
+        if (!dropped) return;
+        if (was) movePages(was.ids, was.gap);
+        else onManagerCardTap(page);
+      };
+
+      grid.addEventListener('pointerdown', (e) => {
+        const card = e.target.closest('[data-manager-index]');
+        if (press || !card || e.button > 0 || e.target.closest('[data-delete-btn]')) return;
+        press = { id: e.pointerId, page: state.pages[card.dataset.managerIndex], card, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+        press.timer = setTimeout(start, 240);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!press || e.pointerId !== press.id) return;
+        press.x = e.clientX;
+        press.y = e.clientY;
+        if (!drag && Math.hypot(press.x - press.x0, press.y - press.y0) > 10) { // scrolling, not pressing
+          clearTimeout(press.timer);
+          press = null;
+        }
+      });
+      window.addEventListener('pointerup', (e) => finish(e, true));
+      window.addEventListener('pointercancel', (e) => finish(e, false));
+      // Without this iPhone turns the drag into a scroll and cancels it.
+      grid.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault(); }, { passive: false });
+      grid.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
     function deletePage(index) {
@@ -2996,6 +3199,57 @@
       }
     }
 
+    // ---- Zenkai popup: once per phone, halfway through a batch, never over something the user is doing.
+    const ZENKAI_COUNT = 10;
+    const ZENKAI_KEY = 'manga_tr_zenkai_shown';
+    let zenkaiTimer = null;
+    let zenkaiLoading = false;
+
+    function zenkaiMayShow() {
+      try { if (localStorage.getItem(ZENKAI_KEY) === '1') return false; } catch (_) { return false; }
+      const sheetOpen = [...document.querySelectorAll('.sheet-panel')].some((p) => !p.parentElement.classList.contains('hidden'));
+      return document.visibilityState === 'visible' && !state.isFullscreen && !state.isPeeking && !sheetOpen;
+    }
+
+    function maybeShowZenkai() {
+      if (zenkaiLoading || !zenkaiMayShow()) return;
+      zenkaiLoading = true;
+      const first = new Image();
+      first.onload = () => { zenkaiLoading = false; if (zenkaiMayShow()) showZenkai(); };
+      first.onerror = () => { zenkaiLoading = false; };
+      first.src = 'zenkai/01.webp';
+    }
+
+    function showZenkai() {
+      try { localStorage.setItem(ZENKAI_KEY, '1'); } catch (_) {}
+      const strip = document.getElementById('zenkaiStrip');
+      const count = document.getElementById('zenkaiCount');
+      strip.innerHTML = Array.from({ length: ZENKAI_COUNT }, (_, i) =>
+        `<img src="zenkai/${String(i + 1).padStart(2, '0')}.webp" alt="젠카이 ${i + 1}" draggable="false" class="w-full h-full shrink-0 snap-center object-contain" />`).join('');
+      const current = () => Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+      const showCount = () => { count.textContent = `${current() + 1} / ${ZENKAI_COUNT}`; };
+      strip.onscroll = showCount;
+      // Slides by itself like an ad banner until the user swipes.
+      const stop = () => { clearInterval(zenkaiTimer); zenkaiTimer = null; };
+      strip.onpointerdown = stop;
+      document.getElementById('zenkaiPopup').classList.remove('hidden');
+      strip.scrollLeft = 0;
+      showCount();
+      document.getElementById('zenkaiPopup').focus({ preventScroll: true });
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        zenkaiTimer = setInterval(() => {
+          strip.scrollTo({ left: ((current() + 1) % ZENKAI_COUNT) * strip.clientWidth, behavior: 'smooth' });
+        }, 2500);
+      }
+      logEvent('info', 'zenkai_shown');
+    }
+
+    function closeZenkai() {
+      clearInterval(zenkaiTimer);
+      zenkaiTimer = null;
+      document.getElementById('zenkaiPopup').classList.add('hidden');
+    }
+
     function nextBatchTargets() {
       return state.pages.filter((p) => !p.translatedUrl && !p.failed);
     }
@@ -3047,6 +3301,7 @@
             throw err;
           }
           renderUI();
+          if (state.pages.length >= 2 && (done + skipped) * 2 >= targets.length) maybeShowZenkai();
         }
         logEvent('info', 'batch_done', { done, skipped });
         showToast(skipped ? `${done}장을 번역했습니다. ${skipped}장은 번역하지 못해 건너뛰었습니다.` : `${done}장을 모두 번역했습니다.`);
