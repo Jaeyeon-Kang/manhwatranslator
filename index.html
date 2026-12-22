@@ -547,7 +547,6 @@
           <div class="space-y-3.5">
             <h2 id="welcomeTitle" class="text-[22px] font-bold text-ink tracking-tight">처음이신가요? 반갑습니다</h2>
             <p class="text-[15px] text-ink leading-relaxed">
-              이 앱은 10명 이내 친구들이 옹기종기 쓰는 만화 번역기입니다.
               번역은 Gemini가 하는데, 써 보니 꽤 잘하더라고요.
             </p>
             <p class="text-[15px] text-ink leading-relaxed">
@@ -925,7 +924,6 @@
           <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
             <p class="text-[12px] font-bold text-ink">앱 정보</p>
             <p class="text-[12px] text-ink leading-relaxed">
-              10명 이내 친구들이 옹기종기 쓰는 만화 번역기입니다.
               회사에서 딴짓하다가 회사 밖 창의력이 터져서 나왔습니다.
               괜찮은 오타쿠 친구가 있으면 알려 주셔도 됩니다.
             </p>
@@ -956,9 +954,8 @@
     <div id="zenkaiPopup" tabindex="-1" class="hidden outline-none fixed inset-0 z-[65] bg-black/60 flex items-center justify-center p-6" role="dialog" aria-modal="true" aria-labelledby="zenkaiText">
       <div class="w-full max-w-[340px] rounded-2xl overflow-hidden bg-paper shadow-2xl">
         <div class="relative bg-black">
-          <div id="zenkaiStrip" class="flex overflow-x-auto snap-x snap-mandatory no-scrollbar aspect-[4/3]" style="overscroll-behavior: contain;"></div>
+          <img id="zenkaiImg" alt="젠카이" class="block w-full aspect-[4/3] object-contain" />
           <span class="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold pointer-events-none">AD</span>
-          <span id="zenkaiCount" class="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px] font-semibold tabular-nums pointer-events-none"></span>
         </div>
         <p id="zenkaiText" class="px-5 py-5 text-center text-[16px] font-bold text-ink leading-relaxed">광고 대신 젠카이를 보여드립니다.<br />감사합니다.</p>
         <button id="zenkaiClose" onclick="closeZenkai()" class="w-full min-h-[52px] border-t border-line text-ink active:bg-ink/10 text-[15px] font-semibold">닫기</button>
@@ -1098,7 +1095,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-23b';
+    const APP_VERSION = '2026-12-23c';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
@@ -3203,10 +3200,9 @@
       }
     }
 
-    // ---- Zenkai popup: once per phone, halfway through a batch, never over something the user is doing.
+    // ---- Zenkai popup: one random photo, once per phone, right after a batch's first page, never over something the user is doing.
     const ZENKAI_COUNT = 10;
-    const ZENKAI_KEY = 'manga_tr_zenkai_shown';
-    let zenkaiTimer = null;
+    const ZENKAI_KEY = 'manga_tr_zenkai_shown_2'; // changed with the random-photo version
     let zenkaiLoading = false;
 
     function zenkaiMayShow() {
@@ -3218,39 +3214,22 @@
     function maybeShowZenkai() {
       if (zenkaiLoading || !zenkaiMayShow()) return;
       zenkaiLoading = true;
-      const first = new Image();
-      first.onload = () => { zenkaiLoading = false; if (zenkaiMayShow()) showZenkai(); };
-      first.onerror = () => { zenkaiLoading = false; };
-      first.src = 'zenkai/01.webp';
-    }
-
-    function showZenkai() {
-      try { localStorage.setItem(ZENKAI_KEY, '1'); } catch (_) {}
-      const strip = document.getElementById('zenkaiStrip');
-      const count = document.getElementById('zenkaiCount');
-      strip.innerHTML = Array.from({ length: ZENKAI_COUNT }, (_, i) =>
-        `<img src="zenkai/${String(i + 1).padStart(2, '0')}.webp" alt="젠카이 ${i + 1}" draggable="false" class="w-full h-full shrink-0 snap-center object-contain" />`).join('');
-      const current = () => Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
-      const showCount = () => { count.textContent = `${current() + 1} / ${ZENKAI_COUNT}`; };
-      strip.onscroll = showCount;
-      // Slides by itself like an ad banner until the user swipes.
-      const stop = () => { clearInterval(zenkaiTimer); zenkaiTimer = null; };
-      strip.onpointerdown = stop;
-      document.getElementById('zenkaiPopup').classList.remove('hidden');
-      strip.scrollLeft = 0;
-      showCount();
-      document.getElementById('zenkaiPopup').focus({ preventScroll: true });
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        zenkaiTimer = setInterval(() => {
-          strip.scrollTo({ left: ((current() + 1) % ZENKAI_COUNT) * strip.clientWidth, behavior: 'smooth' });
-        }, 2500);
-      }
-      logEvent('info', 'zenkai_shown');
+      const no = 1 + Math.floor(Math.random() * ZENKAI_COUNT);
+      const img = document.getElementById('zenkaiImg');
+      img.onload = () => {
+        zenkaiLoading = false;
+        if (!zenkaiMayShow()) return;
+        try { localStorage.setItem(ZENKAI_KEY, '1'); } catch (_) {}
+        const popup = document.getElementById('zenkaiPopup');
+        popup.classList.remove('hidden');
+        popup.focus({ preventScroll: true });
+        logEvent('info', 'zenkai_shown', { no });
+      };
+      img.onerror = () => { zenkaiLoading = false; };
+      img.src = `zenkai/${String(no).padStart(2, '0')}.webp`;
     }
 
     function closeZenkai() {
-      clearInterval(zenkaiTimer);
-      zenkaiTimer = null;
       document.getElementById('zenkaiPopup').classList.add('hidden');
     }
 
@@ -3305,7 +3284,7 @@
             throw err;
           }
           renderUI();
-          if (state.pages.length >= 2 && (done + skipped) * 2 >= targets.length) maybeShowZenkai();
+          if (state.pages.length >= 2) maybeShowZenkai();
         }
         logEvent('info', 'batch_done', { done, skipped });
         showToast(skipped ? `${done}장을 번역했습니다. ${skipped}장은 번역하지 못해 건너뛰었습니다.` : `${done}장을 모두 번역했습니다.`);
