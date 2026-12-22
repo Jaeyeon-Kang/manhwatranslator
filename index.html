@@ -552,6 +552,7 @@
             </p>
             <p class="text-[15px] text-ink leading-relaxed">
               주변에 괜찮은 오타쿠 친구가 있으면 슬쩍 알려 주셔도 됩니다.
+              다만 앱 특성상 민감한 부분이 있어 최대한 소수로 운영하려고 합니다. 이 점만 주의 부탁드립니다.
             </p>
           </div>
 
@@ -924,6 +925,7 @@
             <p class="text-[12px] text-ink leading-relaxed">
               회사에서 딴짓하다가 회사 밖 창의력이 터져서 나왔습니다.
               괜찮은 오타쿠 친구가 있으면 알려 주셔도 됩니다.
+              다만 앱 특성상 민감한 부분이 있어 최대한 소수로 운영하려고 합니다. 이 점만 주의 부탁드립니다.
             </p>
             <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] leading-relaxed">
               <dt class="text-muted">번역 AI</dt><dd class="text-ink">Google Gemini (gemini-flash-latest, 무료)</dd>
@@ -1093,11 +1095,12 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-23e';
+    const APP_VERSION = '2026-12-23f';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
       { date: '2026-12-23', items: [
+        '전체 저장한 그림이 사진 앱에서 페이지 순서대로 정렬되도록 수정했습니다.',
         '말풍선만 남고 그림이 까맣게 보이던 문제를 수정했습니다. 이미 까맣게 된 장은 앱을 열면 다시 그립니다.',
         "'페이지 정리'에서 여러 장을 선택해 한꺼번에 끌어 옮길 수 있습니다.",
         '선택한 페이지를 맨 앞이나 맨 뒤로 바로 옮길 수 있습니다.',
@@ -4129,17 +4132,63 @@
       showToast('저장했습니다.');
     }
 
+    function crc32(bytes) {
+      let c = ~0;
+      for (const b of bytes) {
+        c ^= b;
+        for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xEDB88320 : 0);
+      }
+      return ~c >>> 0;
+    }
+
+    // Adds a "date taken" to a PNG (the same eXIf chunk iPhone screenshots carry), without re-encoding.
+    // Photos sorts by it, so pages saved together stay in page order.
+    function withTakenDate(pngBlob, date) {
+      const two = (n) => String(n).padStart(2, '0');
+      const taken = `${date.getFullYear()}:${two(date.getMonth() + 1)}:${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}\0`;
+      const east = -date.getTimezoneOffset();
+      const offset = `${east < 0 ? '-' : '+'}${two(Math.floor(Math.abs(east) / 60))}:${two(Math.abs(east) % 60)}\0`;
+      // TIFF header (8) + IFD0 with one entry (18) + Exif IFD with two entries (30) + the two strings
+      const LEN = 56 + taken.length + offset.length;
+      const chunk = new Uint8Array(12 + LEN);
+      const v = new DataView(chunk.buffer);
+      const text = (at, str) => { for (let i = 0; i < str.length; i++) chunk[at + i] = str.charCodeAt(i); };
+      const entry = (at, tag, type, count, value) => {
+        v.setUint16(at, tag); v.setUint16(at + 2, type); v.setUint32(at + 4, count); v.setUint32(at + 8, value);
+      };
+      const T = 8; // TIFF data starts after chunk length and type
+      v.setUint32(0, LEN);
+      text(4, 'eXIf');
+      text(T, 'MM');
+      v.setUint16(T + 2, 42);
+      v.setUint32(T + 4, 8);
+      v.setUint16(T + 8, 1);
+      entry(T + 10, 0x8769, 4, 1, 26);                  // Exif IFD at 26
+      v.setUint16(T + 26, 2);
+      entry(T + 28, 0x9003, 2, taken.length, 56);       // DateTimeOriginal
+      entry(T + 40, 0x9011, 2, offset.length, 56 + taken.length); // OffsetTimeOriginal
+      text(T + 56, taken);
+      text(T + 56 + taken.length, offset);
+      v.setUint32(T + LEN, crc32(chunk.subarray(4, T + LEN)));
+      const HEAD = 33; // PNG signature + IHDR
+      return new Blob([pngBlob.slice(0, HEAD), chunk, pngBlob.slice(HEAD)], { type: 'image/png' });
+    }
+
     async function saveAllTranslated() {
       const translatedPages = state.pages.filter((p) => p.translatedBlob);
       if (translatedPages.length === 0) return;
 
       // iPhone: one share sheet with every page ("이미지 N개 저장" puts them in Photos).
       // Repeated <a download> clicks mostly fail there and would land in the Files app anyway.
-      const files = translatedPages.map((p, i) => new File(
-        [p.translatedBlob],
-        `${String(i + 1).padStart(2, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.png`,
-        { type: 'image/png' }
-      ));
+      const now = Date.now();
+      const files = translatedPages.map((p, i) => {
+        const taken = now - (translatedPages.length - 1 - i) * 1000; // one second apart, last page = now
+        return new File(
+          [withTakenDate(p.translatedBlob, new Date(taken))],
+          `${String(i + 1).padStart(String(translatedPages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.png`,
+          { type: 'image/png', lastModified: taken }
+        );
+      });
       try {
         if (navigator.canShare && navigator.canShare({ files })) {
           logEvent('info', 'save_all_share', { count: files.length });
