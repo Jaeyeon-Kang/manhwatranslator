@@ -1,5 +1,6 @@
 {
   "functions": {
-    "api/translate.js": { "maxDuration": 60 }
+    "api/translate.js": { "maxDuration": 60 },
+    "api/job.js": { "maxDuration": 300 }
   }
 }

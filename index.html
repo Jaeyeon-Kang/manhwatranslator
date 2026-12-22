@@ -626,7 +626,7 @@
           <p class="mt-5 text-[13px] font-bold text-ink">참고하세요</p>
           <ul class="mt-1.5 space-y-1.5 text-[13px] text-muted leading-relaxed list-disc pl-5">
             <li>번역은 무료 Gemini 키 하나를 함께 사용합니다. 사용자가 몰리거나 한 번에 많이 번역하면 느려질 수 있습니다. 내 키를 넣으면 더 빠르게 쓸 수 있습니다. 방법은 '내 AI 키 넣기'를 참고하세요.</li>
-            <li>iPhone에서는 다른 앱으로 이동하면 번역이 잠시 멈춥니다. 앱으로 돌아오면 바로 이어서 번역합니다.</li>
+            <li>번역을 시작해 '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 번역이 계속됩니다. 그 전에 이동하면 앱으로 돌아왔을 때 이어서 번역합니다.</li>
             <li>추가한 그림은 내 폰에서만 볼 수 있습니다. 다른 사람은 볼 수 없으니 안심하세요.</li>
 </ul>
         </div>
@@ -920,11 +920,11 @@
             <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] leading-relaxed">
               <dt class="text-muted">번역 AI</dt><dd class="text-ink">Google Gemini (gemini-flash-latest, 무료)</dd>
               <dt class="text-muted">서버</dt><dd class="text-ink">Vercel 무료 호스팅만 사용합니다</dd>
-              <dt class="text-muted">내 그림</dt><dd class="text-ink">이 폰에만 저장됩니다</dd>
+              <dt class="text-muted">내 그림</dt><dd class="text-ink">이 폰에만 저장됩니다. 다른 앱에 가 있는 동안에도 결과를 받을 수 있도록 번역된 글자만 서버에 24시간 보관됩니다.</dd>
             </dl>
             <ul class="space-y-1.5 text-[12px] text-muted leading-relaxed list-disc pl-4">
               <li>번역은 무료 Gemini 키 하나를 함께 사용합니다. 사용자가 몰리거나 한 번에 많이 번역하면 느려질 수 있습니다. 내 키를 넣으면 더 빠르게 쓸 수 있습니다. 방법은 '내 AI 키 넣기'를 참고하세요.</li>
-              <li>iPhone에서는 다른 앱으로 이동하면 번역이 잠시 멈춥니다. 앱으로 돌아오면 바로 이어서 번역합니다.</li>
+              <li>번역을 시작해 '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 번역이 계속됩니다. 그 전에 이동하면 앱으로 돌아왔을 때 이어서 번역합니다.</li>
               <li>추가한 그림은 내 폰에서만 볼 수 있습니다. 다른 사람은 볼 수 없으니 안심하세요.</li>
                             <li>홈 화면에 추가하면 앱처럼 사용할 수 있습니다. Safari 아래 공유 버튼에서 '홈 화면에 추가'를 누르세요.</li>
             </ul>
@@ -1073,11 +1073,12 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-22a';
+    const APP_VERSION = '2026-12-22b';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
       { date: '2026-12-22', items: [
+        "번역할 사진을 서버로 먼저 보냅니다. '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 서버에서 번역이 계속됩니다.",
         '번역 중에 다른 앱으로 이동했다가 돌아오면, 기다리지 않고 바로 이어서 번역합니다.',
         '다른 앱에 다녀와도 번역이 일시정지되지 않습니다.',
       ] },
@@ -1404,6 +1405,7 @@
           height: p.height,
           bubbles: p.bubbles || [],
           failed: p.failed || null,
+          jobId: p.jobId || null,
           hasTr: Boolean(p.translatedBlob)
         }))
       };
@@ -1463,6 +1465,7 @@
           height: pm.height,
           bubbles: pm.bubbles || [],
           failed: pm.failed || null,
+          jobId: tr ? null : (pm.jobId || null),
           translatedBlob: tr || null,
           translatedUrl: tr ? URL.createObjectURL(tr) : null,
           _savedOrig: orig,
@@ -1664,6 +1667,12 @@
           return;
         }
         openWelcome({ firstTime: true });
+      }).then(() => {
+        if (!state.isBusy && state.pages.some((p) => p.jobId && !p.translatedUrl)) {
+          logEvent('info', 'jobs_resume_after_reload', { pages: state.pages.filter((p) => p.jobId).length });
+          state.batchPaused = false;
+          runBatchTranslation();
+        }
       });
     });
 
@@ -3016,6 +3025,7 @@
       let done = 0;
       let skipped = 0;
       try {
+        if (await serverJobsAvailable()) await sendPagesAhead(targets);
         for (const page of targets) {
           const idx = state.pages.indexOf(page);
           if (idx === -1) continue;
@@ -3059,18 +3069,152 @@
       }
     }
 
+
+    // ---- Server jobs ---------------------------------------------------------
+    // iPhone freezes web apps in the background, so with the default key the pages are sent to the
+    // server up front. The server translates them one by one and keeps the text for 24 hours;
+    // the app collects the results, also after coming back from another app.
+    let serverJobsEnabled = null; // null: not known yet
+    const liveJobs = new Map();   // page.id -> { id, done }
+
+    function hasOwnKey() {
+      return Boolean((state.settings.apiKey || '').trim() || ENV_API_KEY);
+    }
+
+    async function serverJobsAvailable() {
+      if (hasOwnKey()) return false;
+      if (serverJobsEnabled !== null) return serverJobsEnabled;
+      try {
+        const res = await fetch('/api/job', { cache: 'no-store' });
+        const data = await res.json();
+        serverJobsEnabled = res.ok && data.enabled === true;
+        logEvent('info', 'server_jobs', { enabled: serverJobsEnabled });
+        return serverJobsEnabled;
+      } catch (_) {
+        return false; // try again next batch
+      }
+    }
+
+    function newJobId() {
+      return `j${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    // Upload progress of the pages sent ahead (shown while waiting for results).
+    const jobUpload = { total: 0, done: 0 };
+
+    // Starts sending one page. onUploaded(true|false) fires once the image has reached the server or failed.
+    function sendJob(page, base64, mimeType, onUploaded) {
+      const id = newJobId();
+      page.jobId = id;
+      let reported = false;
+      const report = (ok) => { if (!reported) { reported = true; onUploaded(ok); } };
+      const done = new Promise((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/job');
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.upload.onload = () => report(true);
+        xhr.onload = () => {
+          report(true);
+          let data = {};
+          try { data = JSON.parse(xhr.responseText); } catch (_) {}
+          // 202: the server is still working on it from an earlier send; ask again later.
+          resolve(xhr.status === 202 ? null : { ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+        };
+        xhr.onerror = xhr.onabort = () => { report(false); resolve(null); };
+        xhr.send(JSON.stringify({ id, base64Data: base64, mimeType, tone: state.settings.tone }));
+      });
+      liveJobs.set(page.id, { id, done });
+    }
+
+    // Sends every remaining page right away, so leaving the app no longer stops the work.
+    // Results are collected page by page afterwards; nothing here waits for the uploads.
+    async function sendPagesAhead(targets) {
+      const toSend = targets.filter((p) => !p.jobId);
+      if (!toSend.length) return;
+      jobUpload.total = toSend.length;
+      jobUpload.done = 0;
+      let failed = 0;
+      const onUploaded = (ok) => {
+        if (ok) jobUpload.done++; else failed++;
+        if (jobUpload.done + failed < jobUpload.total) return;
+        logEvent('info', 'jobs_sent', { sent: jobUpload.done, of: jobUpload.total });
+        if (!failed) showToast('모두 보냈습니다. 이제 다른 앱으로 이동해도 번역이 계속됩니다.');
+      };
+      for (const [i, page] of toSend.entries()) {
+        throwIfStopped();
+        state.batchPage = page;
+        setProgress(true, `서버로 보낼 준비 중… ${i + 1}/${toSend.length}`, Math.round((i / toSend.length) * 100));
+        const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
+        sendJob(page, base64, mimeType, onUploaded);
+      }
+      scheduleSave();
+    }
+
+    function jobWaitText(prefix) {
+      return jobUpload.done < jobUpload.total
+        ? `${prefix}서버로 보내는 중… ${jobUpload.done}/${jobUpload.total}`
+        : `${prefix}서버에서 번역하는 중…`;
+    }
+
+    // Asks the server for a stored result. Returns null when the server never got the page.
+    async function pollJob(id, prefix) {
+      const until = Date.now() + 6 * 60 * 1000;
+      while (Date.now() < until) {
+        await waitUntilVisible();
+        throwIfStopped();
+        try {
+          const res = await fetch(`/api/job?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+          const rec = await res.json();
+          if (rec.status === 'done') return { ok: true, status: 200, data: { bubbles: rec.bubbles, model: rec.model } };
+          if (rec.status === 'error') return { ok: false, status: rec.httpStatus || 502, data: rec.body || {} };
+          if (rec.status === 'unknown' || rec.enabled === false) return null;
+          if (rec.status === 'running' && Date.now() - (rec.since || 0) > 6 * 60 * 1000) return null; // the server gave up
+        } catch (_) { /* offline for a moment */ }
+        setProgress(true, jobWaitText(prefix), 60);
+        await sleep(3000);
+      }
+      return null;
+    }
+
+    // Result of a page sent ahead: bubbles, or null to translate it the normal way.
+    async function collectJob(page, prefix, ctx) {
+      const id = page.jobId;
+      if (!id) return null;
+      setProgress(true, jobWaitText(prefix), 55);
+      let answer = null;
+      const live = liveJobs.get(page.id);
+      if (live && live.id === id) {
+        let settled = false;
+        live.done.then((v) => { answer = v; settled = true; });
+        while (!settled) { throwIfStopped(); setProgress(true, jobWaitText(prefix), 55); await sleep(300); }
+      }
+      if (!answer) answer = await pollJob(id, prefix); // connection cut, or the app was reloaded
+      page.jobId = null;
+      liveJobs.delete(page.id);
+      if (!answer) {
+        logEvent('warn', 'job_lost', { ...ctx, id });
+        return null;
+      }
+      if (answer.ok) {
+        logEvent('info', 'job_ok', { ...ctx, id, bubbles: (answer.data.bubbles || []).length, fromStore: Boolean(answer.data.fromStore) });
+        return Array.isArray(answer.data.bubbles) ? answer.data.bubbles : [];
+      }
+      const err = proxyAnswerError(answer.status, answer.data);
+      logEvent('error', 'job_fail', { ...ctx, id, code: err.code, retryable: err.retryable, ...err.info });
+      if (err.retryable) return null; // per-minute limit or a hiccup: retry the normal way
+      throw err;
+    }
+
     async function translateSinglePage(page, stepNum, totalSteps) {
       const prefix = totalSteps > 1 ? `[${stepNum}/${totalSteps}] ` : '';
-      setProgress(true, `${prefix}그림 준비하는 중…`, 20);
-
-      const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
-
-      const ctx = {
-        page: state.pages.indexOf(page) + 1,
-        name: page.name,
-        sizeKB: Math.round((base64.length * 0.75) / 1024)
-      };
-      const bubbles = await translateWithRetry(base64, mimeType, prefix, ctx);
+      const ctx = { page: state.pages.indexOf(page) + 1, name: page.name };
+      let bubbles = await collectJob(page, prefix, ctx);
+      if (!bubbles) {
+        setProgress(true, `${prefix}그림 준비하는 중…`, 20);
+        const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
+        ctx.sizeKB = Math.round((base64.length * 0.75) / 1024);
+        bubbles = await translateWithRetry(base64, mimeType, prefix, ctx);
+      }
       if (state.stopRequested) throw new PausedError();
 
       page.bubbles = bubbles.map((b, i) => ({
@@ -3320,6 +3464,37 @@
       }
     }
 
+    // Turns an error answer from our server (/api/translate or /api/job) into a TranslateError.
+    function proxyAnswerError(status, proxyData = {}, extra = {}) {
+      const info = {
+        httpStatus: status,
+        serverCode: proxyData.code,
+        upstreamStatus: proxyData.upstreamStatus,
+        upstreamStatusText: proxyData.upstreamStatusText,
+        detail: proxyData.detail,
+        retryAfterSec: proxyData.retryAfterSec ?? null,
+        quotaId: proxyData.quotaId,
+        daily: Boolean(proxyData.daily),
+        serverMs: proxyData.elapsedMs,
+        model: proxyData.model,
+        ...extra
+      };
+      if (status === 404 && !proxyData.upstreamStatus) {
+        openSheet('settingsSheet');
+        return new TranslateError(404, '번역 서버를 찾을 수 없습니다. 설정에서 내 키를 넣으면 바로 사용할 수 있습니다.', false, info);
+      }
+      if (proxyData.code === 'NO_SERVER_KEY') {
+        return new TranslateError('KEY', '기본 키가 연결되어 있지 않습니다. 설정에서 내 키를 넣으세요.', false, info);
+      }
+      if (proxyData.code === 'BLOCKED') {
+        return new TranslateError('BLOCKED', 'Google 안전 정책에 따라 이 그림은 번역할 수 없습니다.', false, info);
+      }
+      if (proxyData.code === 'EMPTY' || proxyData.code === 'PARSE') {
+        return new TranslateError(proxyData.code, '번역 결과를 받지 못했습니다.', true, info);
+      }
+      return describeError(proxyData.upstreamStatus || status, proxyData.detail, false, info);
+    }
+
     async function callGeminiVision(base64Data, mimeType, reqId = '') {
       const directApiKey = (state.settings.apiKey || '').trim() || ENV_API_KEY;
 
@@ -3338,36 +3513,11 @@
         let proxyData = {};
         try { proxyData = JSON.parse(text); } catch (_) {}
         if (!proxyRes.ok) {
-          const info = {
-            httpStatus: proxyRes.status,
-            serverCode: proxyData.code,
-            upstreamStatus: proxyData.upstreamStatus,
-            upstreamStatusText: proxyData.upstreamStatusText,
-            detail: proxyData.detail,
-            retryAfterSec: proxyData.retryAfterSec ?? null,
-            quotaId: proxyData.quotaId,
-            daily: Boolean(proxyData.daily),
-            serverMs: proxyData.elapsedMs,
-            model: proxyData.model,
-            // Set when Vercel itself failed (e.g. FUNCTION_INVOCATION_TIMEOUT) instead of our code.
+          throw proxyAnswerError(proxyRes.status, proxyData, {
             vercelError: proxyRes.headers.get('x-vercel-error') || undefined,
             vercelId: proxyRes.headers.get('x-vercel-id') || undefined,
             rawSample: proxyData.error ? undefined : text.slice(0, 200)
-          };
-          if (proxyRes.status === 404 && !proxyData.upstreamStatus) {
-            openSheet('settingsSheet');
-            throw new TranslateError(404, '번역 서버를 찾을 수 없습니다. 설정에서 내 키를 넣으면 바로 사용할 수 있습니다.', false, info);
-          }
-          if (proxyData.code === 'NO_SERVER_KEY') {
-            throw new TranslateError('KEY', '기본 키가 연결되어 있지 않습니다. 설정에서 내 키를 넣으세요.', false, info);
-          }
-          if (proxyData.code === 'BLOCKED') {
-            throw new TranslateError('BLOCKED', 'Google 안전 정책에 따라 이 그림은 번역할 수 없습니다.', false, info);
-          }
-          if (proxyData.code === 'EMPTY' || proxyData.code === 'PARSE') {
-            throw new TranslateError(proxyData.code, '번역 결과를 받지 못했습니다.', true, info);
-          }
-          throw describeError(proxyData.upstreamStatus || proxyRes.status, proxyData.detail, false, info);
+          });
         }
 
         return {
