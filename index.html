@@ -626,7 +626,7 @@
           <p class="mt-5 text-[13px] font-bold text-ink">참고하세요</p>
           <ul class="mt-1.5 space-y-1.5 text-[13px] text-muted leading-relaxed list-disc pl-5">
             <li>번역은 무료 Gemini 키 하나를 함께 사용합니다. 사용자가 몰리거나 한 번에 많이 번역하면 느려질 수 있습니다. 내 키를 넣으면 더 빠르게 쓸 수 있습니다. 방법은 '내 AI 키 넣기'를 참고하세요.</li>
-            <li>번역을 시작해 '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 번역이 계속됩니다. 그 전에 이동하면 앱으로 돌아왔을 때 이어서 번역합니다.</li>
+            <li>번역 중에 '이제 다른 앱을 보셔도 됩니다'가 표시되면, 다른 앱을 쓰는 동안에도 번역이 계속됩니다.</li>
             <li>추가한 그림은 내 폰에서만 볼 수 있습니다. 다른 사람은 볼 수 없으니 안심하세요.</li>
 </ul>
         </div>
@@ -932,11 +932,11 @@
             <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] leading-relaxed">
               <dt class="text-muted">번역 AI</dt><dd class="text-ink">Google Gemini (gemini-flash-latest, 무료)</dd>
               <dt class="text-muted">서버</dt><dd class="text-ink">Vercel 무료 호스팅만 사용합니다</dd>
-              <dt class="text-muted">내 그림</dt><dd class="text-ink">이 폰에만 저장됩니다. 다른 앱에 가 있는 동안에도 결과를 받을 수 있도록 번역된 글자만 서버에 24시간 보관됩니다.</dd>
+              <dt class="text-muted">내 그림</dt><dd class="text-ink">이 폰에만 저장됩니다. 번역된 글자만 온라인에 24시간 보관됩니다.</dd>
             </dl>
             <ul class="space-y-1.5 text-[12px] text-muted leading-relaxed list-disc pl-4">
               <li>번역은 무료 Gemini 키 하나를 함께 사용합니다. 사용자가 몰리거나 한 번에 많이 번역하면 느려질 수 있습니다. 내 키를 넣으면 더 빠르게 쓸 수 있습니다. 방법은 '내 AI 키 넣기'를 참고하세요.</li>
-              <li>번역을 시작해 '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 번역이 계속됩니다. 그 전에 이동하면 앱으로 돌아왔을 때 이어서 번역합니다.</li>
+              <li>번역 중에 '이제 다른 앱을 보셔도 됩니다'가 표시되면, 다른 앱을 쓰는 동안에도 번역이 계속됩니다.</li>
               <li>추가한 그림은 내 폰에서만 볼 수 있습니다. 다른 사람은 볼 수 없으니 안심하세요.</li>
                             <li>홈 화면에 추가하면 앱처럼 사용할 수 있습니다. Safari 아래 공유 버튼에서 '홈 화면에 추가'를 누르세요.</li>
             </ul>
@@ -1098,17 +1098,18 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-23a';
+    const APP_VERSION = '2026-12-23b';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
       { date: '2026-12-23', items: [
+        '말풍선만 남고 그림이 까맣게 보이던 문제를 수정했습니다. 이미 까맣게 된 장은 앱을 열면 다시 그립니다.',
         "'페이지 정리'에서 여러 장을 선택해 한꺼번에 끌어 옮길 수 있습니다.",
         '선택한 페이지를 맨 앞이나 맨 뒤로 바로 옮길 수 있습니다.',
         '끌 때 들어갈 자리가 선으로 표시되고, 화면 끝에서는 자동으로 스크롤됩니다.',
       ] },
       { date: '2026-12-22', items: [
-        "번역할 사진을 서버로 먼저 보냅니다. '모두 보냈습니다'가 표시되면 다른 앱으로 이동해도 서버에서 번역이 계속됩니다.",
+        '다른 앱을 쓰는 동안에도 번역이 계속됩니다.',
         '번역 중에 다른 앱으로 이동했다가 돌아오면, 기다리지 않고 바로 이어서 번역합니다.',
         '다른 앱에 다녀와도 번역이 일시정지되지 않습니다.',
       ] },
@@ -1436,6 +1437,7 @@
           bubbles: p.bubbles || [],
           failed: p.failed || null,
           jobId: p.jobId || null,
+          drawnOk: Boolean(p.drawnOk),
           hasTr: Boolean(p.translatedBlob)
         }))
       };
@@ -1496,6 +1498,7 @@
           bubbles: pm.bubbles || [],
           failed: pm.failed || null,
           jobId: tr ? null : (pm.jobId || null),
+          drawnOk: Boolean(pm.drawnOk),
           translatedBlob: tr || null,
           translatedUrl: tr ? URL.createObjectURL(tr) : null,
           _savedOrig: orig,
@@ -1514,6 +1517,7 @@
       closeSheet('sessionsSheet');
       renderUI();
       if (!silent) showToast(`${sessionTitle(meta)} 만화를 열었습니다.`);
+      repairBlankPages();
     }
 
     async function startNewSession() {
@@ -3393,12 +3397,12 @@
         if (ok) jobUpload.done++; else failed++;
         if (jobUpload.done + failed < jobUpload.total) return;
         logEvent('info', 'jobs_sent', { sent: jobUpload.done, of: jobUpload.total });
-        if (!failed) showToast('모두 보냈습니다. 이제 다른 앱으로 이동해도 번역이 계속됩니다.');
+        if (!failed) showToast('이제 다른 앱을 보셔도 됩니다. 번역은 계속됩니다.');
       };
       for (const [i, page] of toSend.entries()) {
         throwIfStopped();
         state.batchPage = page;
-        setProgress(true, `서버로 보낼 준비 중… ${i + 1}/${toSend.length}`, Math.round((i / toSend.length) * 100));
+        setProgress(true, `사진 준비하는 중… ${i + 1}/${toSend.length}`, Math.round((i / toSend.length) * 100));
         const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
         sendJob(page, base64, mimeType, onUploaded);
       }
@@ -3407,8 +3411,8 @@
 
     function jobWaitText(prefix) {
       return jobUpload.done < jobUpload.total
-        ? `${prefix}서버로 보내는 중… ${jobUpload.done}/${jobUpload.total}`
-        : `${prefix}서버에서 번역하는 중…`;
+        ? `${prefix}사진 올리는 중… ${jobUpload.done}/${jobUpload.total}`
+        : `${prefix}번역하는 중…`;
     }
 
     // Asks the server for a stored result. Returns null when the server never got the page.
@@ -3486,29 +3490,99 @@
       setProgress(true, `${prefix}완료`, 100);
     }
 
-    function compressImageForApi(url, maxSide = 1280) {
+    function releaseCanvas(canvas) { // iPhone frees canvas memory late unless the size is set to 0
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+
+    // Reads a 3x3 grid of points. Photos and comics are opaque, so a see-through point means nothing was drawn there.
+    function hasSeeThroughPoint(ctx, w, h) {
+      for (const fx of [0.02, 0.5, 0.98]) {
+        for (const fy of [0.02, 0.5, 0.98]) {
+          if (ctx.getImageData(Math.floor(w * fx), Math.floor(h * fy), 1, 1).data[3] === 0) return true;
+        }
+      }
+      return false;
+    }
+
+    function loadImage(url) {
       return new Promise((resolve, reject) => {
         const img = new Image();
-        img.onload = () => {
-          let w = img.naturalWidth;
-          let h = img.naturalHeight;
-          const scale = Math.min(1, maxSide / Math.max(w, h));
-          w = Math.max(1, Math.round(w * scale));
-          h = Math.max(1, Math.round(h * scale));
-
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          const base64 = dataUrl.split(',')[1];
-          resolve({ base64, mimeType: 'image/jpeg' });
-        };
+        img.onload = () => resolve(img);
         img.onerror = () => reject(new Error('그림을 열 수 없습니다.'));
         img.src = url;
       });
+    }
+
+    // Draws an image onto a new canvas. When iPhone runs short of canvas memory drawImage silently
+    // draws nothing, so check the result and try again after giving it time to free memory.
+    async function drawToCanvas(url, maxSide = Infinity) {
+      const TRIES = 4;
+      for (let attempt = 1; ; attempt++) {
+        const img = await loadImage(url);
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          if (!hasSeeThroughPoint(ctx, w, h)) return { canvas, ctx, w, h };
+          if (attempt === TRIES) {
+            // Something was drawn: the picture itself is see-through in places. Put white behind it.
+            const px = ctx.getImageData(0, 0, w, h).data;
+            for (let i = 3; i < px.length; i += 4) {
+              if (px[i] === 0) continue;
+              ctx.globalCompositeOperation = 'destination-over';
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fillRect(0, 0, w, h);
+              ctx.globalCompositeOperation = 'source-over';
+              return { canvas, ctx, w, h };
+            }
+          }
+        }
+        releaseCanvas(canvas);
+        logEvent('warn', 'draw_blank', { attempt, w, h });
+        if (attempt === TRIES) throw new TranslateError('DRAW', '그림을 그리지 못했습니다. 앱을 닫았다가 다시 열어 주세요.');
+        await sleep(300 * attempt);
+      }
+    }
+
+    // Pages drawn by older versions may be saved with a see-through background: draw those again.
+    async function repairBlankPages() {
+      for (const page of [...state.pages]) {
+        if (!page.translatedUrl || page.drawnOk || !state.pages.includes(page)) continue;
+        try {
+          const img = await loadImage(page.translatedUrl);
+          const w = 60;
+          const h = Math.max(1, Math.round((60 * img.naturalHeight) / img.naturalWidth));
+          const probe = document.createElement('canvas');
+          probe.width = w;
+          probe.height = h;
+          const ctx = probe.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const broken = hasSeeThroughPoint(ctx, w, h);
+          releaseCanvas(probe);
+          if (broken) {
+            await renderTranslatedCanvas(page);
+            logEvent('info', 'page_redrawn', { page: state.pages.indexOf(page) + 1 });
+            renderUI();
+          }
+          page.drawnOk = true;
+        } catch (err) {
+          logEvent('warn', 'repair_failed', { message: String(err?.message || err).slice(0, 200) });
+        }
+      }
+      scheduleSave();
+    }
+
+    async function compressImageForApi(url, maxSide = 1280) {
+      const { canvas } = await drawToCanvas(url, maxSide);
+      const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      releaseCanvas(canvas);
+      return { base64, mimeType: 'image/jpeg' };
     }
 
     // ---------- Error handling & retry ----------
@@ -3522,7 +3596,7 @@
       }
       // 'page' = only this image is the problem, so a batch can skip it and continue.
       get scope() {
-        return ['BLOCKED', 'EMPTY', 'PARSE', 400, 413].includes(this.code) ? 'page' : 'global';
+        return ['BLOCKED', 'EMPTY', 'PARSE', 'DRAW', 400, 413].includes(this.code) ? 'page' : 'global';
       }
     }
 
@@ -3869,64 +3943,46 @@
     // =========================================================================
     // CANVAS TYPESETTING ENGINE
     // =========================================================================
-    function renderTranslatedCanvas(page) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          const w = img.naturalWidth;
-          const h = img.naturalHeight;
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
+    async function renderTranslatedCanvas(page) {
+      const { canvas, ctx, w, h } = await drawToCanvas(page.originalUrl);
+      const scaleFactor = state.settings.fontScale || 1.0;
 
-          ctx.drawImage(img, 0, 0, w, h);
+      for (const bubble of page.bubbles) {
+        if (!bubble.enabled || !bubble.translated?.trim()) continue;
+        if (!Array.isArray(bubble.box_2d) || bubble.box_2d.length !== 4) continue;
 
-          const scaleFactor = state.settings.fontScale || 1.0;
+        const [ymin, xmin, ymax, xmax] = bubble.box_2d;
+        const x = (xmin / 1000) * w;
+        const y = (ymin / 1000) * h;
+        const bw = Math.max(24, ((xmax - xmin) / 1000) * w);
+        const bh = Math.max(24, ((ymax - ymin) / 1000) * h);
+        const cx = x + bw / 2;
+        const cy = y + bh / 2;
 
-          for (const bubble of page.bubbles) {
-            if (!bubble.enabled || !bubble.translated?.trim()) continue;
-            if (!Array.isArray(bubble.box_2d) || bubble.box_2d.length !== 4) continue;
+        // 1. Clean white mask over original text
+        ctx.save();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        if (bubble.shape === 'rect') {
+          const pad = Math.min(bw, bh) * 0.04;
+          ctx.roundRect(x - pad, y - pad, bw + pad * 2, bh + pad * 2, 6);
+        } else {
+          ctx.ellipse(cx, cy, bw * 0.54, bh * 0.54, 0, 0, Math.PI * 2);
+        }
+        ctx.fill();
+        ctx.restore();
 
-            const [ymin, xmin, ymax, xmax] = bubble.box_2d;
-            const x = (xmin / 1000) * w;
-            const y = (ymin / 1000) * h;
-            const bw = Math.max(24, ((xmax - xmin) / 1000) * w);
-            const bh = Math.max(24, ((ymax - ymin) / 1000) * h);
-            const cx = x + bw / 2;
-            const cy = y + bh / 2;
+        // 2. Fit Korean text inside bubble
+        drawFittedKoreanText(ctx, bubble.translated.trim(), cx, cy, bw * 0.88, bh * 0.86, scaleFactor);
+      }
 
-            // 1. Clean white mask over original text
-            ctx.save();
-            ctx.fillStyle = '#FFFFFF';
-            ctx.beginPath();
-            if (bubble.shape === 'rect') {
-              const pad = Math.min(bw, bh) * 0.04;
-              ctx.roundRect(x - pad, y - pad, bw + pad * 2, bh + pad * 2, 6);
-            } else {
-              ctx.ellipse(cx, cy, bw * 0.54, bh * 0.54, 0, 0, Math.PI * 2);
-            }
-            ctx.fill();
-            ctx.restore();
-
-            // 2. Fit Korean text inside bubble
-            drawFittedKoreanText(ctx, bubble.translated.trim(), cx, cy, bw * 0.88, bh * 0.86, scaleFactor);
-          }
-
-          canvas.toBlob((blob) => {
-            if (!blob) {
-              reject(new Error('번역된 그림을 만들지 못했습니다.'));
-              return;
-            }
-            if (page.translatedUrl) URL.revokeObjectURL(page.translatedUrl);
-            page.translatedBlob = blob;
-            page.translatedUrl = URL.createObjectURL(blob);
-            resolve();
-          }, 'image/png');
-        };
-        img.onerror = () => reject(new Error('원본 그림을 불러올 수 없습니다.'));
-        img.src = page.originalUrl;
-      });
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      releaseCanvas(canvas);
+      if (!blob) throw new TranslateError('DRAW', '번역된 그림을 만들지 못했습니다.');
+      if (page.translatedUrl) URL.revokeObjectURL(page.translatedUrl);
+      page.translatedBlob = blob;
+      page.translatedUrl = URL.createObjectURL(blob);
+      page.drawnOk = true;
     }
 
     function drawFittedKoreanText(ctx, text, cx, cy, maxW, maxH, scaleFactor) {
