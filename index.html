@@ -14,7 +14,7 @@
     function applyTheme(theme = getTheme()) {
       const dark = theme === 'dark' || (theme !== 'light' && systemDark.matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      document.querySelector('meta[name="theme-color"]').content = dark ? '#121212' : '#FFFFFF';
+      document.querySelector('meta[name="theme-color"]').content = dark ? '#171719' : '#FFFFFF';
     }
     applyTheme();
     systemDark.addEventListener('change', () => applyTheme());
@@ -87,20 +87,32 @@
       --c-onlogo: 255 255 255;
       color-scheme: light;
     }
+    /* Softer than pure black and bright yellow, with three clear layers: page < box < sheet. */
     :root[data-theme="dark"] {
-      --c-paper: 18 18 18;
-      --c-surface: 34 34 34;
-      --c-ink: 240 240 240;
-      --c-onink: 18 18 18;
-      --c-muted: 168 168 168;
-      --c-line: 54 54 54;
-      --c-primary: 255 196 0;   /* yellow with black text */
-      --c-onprimary: 18 18 18;
-      --c-done: 255 196 0;
+      --c-paper: 23 23 25;
+      --c-surface: 41 41 45;
+      --c-ink: 222 222 226;
+      --c-onink: 23 23 25;
+      --c-muted: 164 164 172;
+      --c-line: 70 70 76;
+      --c-primary: 232 186 72;  /* soft yellow with black text */
+      --c-onprimary: 23 23 25;
+      --c-done: 232 186 72;
       --c-logo: 0 0 0;
-      --c-onlogo: 255 196 0;
+      --c-onlogo: 232 186 72;
       color-scheme: dark;
     }
+    :root[data-theme="dark"] .sheet-panel {
+      --c-paper: 34 34 37;
+      --c-surface: 52 52 57;
+      --c-line: 82 82 89;
+    }
+    /* Only the one main button of a screen is filled yellow; these get a yellow tint instead. */
+    :root[data-theme="dark"] .quiet {
+      background-color: rgb(var(--c-primary) / 0.14);
+      color: rgb(var(--c-primary));
+    }
+    :root[data-theme="dark"] .quiet.border { border-color: rgb(var(--c-primary) / 0.6); }
     html, body {
       height: 100%;
       margin: 0;
@@ -268,7 +280,7 @@
           onclick="pasteImagesFromClipboard()"
           class="mt-2.5 w-full p-4 rounded-2xl bg-surface active:bg-ink/5 text-left flex items-center gap-3"
         >
-          <span class="w-10 h-10 rounded-xl bg-primary text-onprimary flex items-center justify-center shrink-0">
+          <span class="quiet w-10 h-10 rounded-xl bg-primary text-onprimary flex items-center justify-center shrink-0">
             <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-5 h-5"></i>
           </span>
           <span class="min-w-0">
@@ -482,7 +494,7 @@
               id="pasteTile"
               type="button"
               onclick="pasteImagesFromClipboard()"
-              class="w-14 h-16 rounded-lg bg-primary active:bg-primary/85 text-onprimary flex flex-col items-center justify-center gap-0.5 transition-shadow"
+              class="quiet w-14 h-16 rounded-lg bg-primary active:bg-primary/85 text-onprimary flex flex-col items-center justify-center gap-0.5 transition-shadow"
               aria-label="복사한 사진 붙여넣기"
             >
               <i data-lucide="clipboard-paste" stroke-width="1.75" class="w-4 h-4"></i>
@@ -876,7 +888,7 @@
               />
               <button
                 onclick="saveApiKey()"
-                class="h-10 px-3.5 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold shrink-0"
+                class="quiet h-10 px-3.5 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold shrink-0"
               >
                 저장
               </button>
@@ -944,7 +956,7 @@
             <div class="flex gap-2">
               <button
                 onclick="sendLogNow(this)"
-                class="flex-1 h-9 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                class="quiet flex-1 h-9 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
                 <i data-lucide="send" stroke-width="1.75" class="w-3.5 h-3.5"></i>
                 <span>지금 보내기</span>
@@ -987,7 +999,7 @@
 
           <button
             onclick="closeSheet('settingsSheet')"
-            class="w-full min-h-[46px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold"
+            class="quiet w-full min-h-[46px] rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold"
           >
             닫기
           </button>
@@ -1128,51 +1140,25 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-23i';
+    const APP_VERSION = '2026-12-24a';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
+    // Only what users will notice: new features and big fixes, one short line each.
     const CHANGELOG = [
+      { date: '2026-12-24', items: [
+        '창을 아래로 끌어내려 닫을 수 있습니다.',
+        '설정에서 화면 모드를 선택할 수 있습니다.',
+      ] },
       { date: '2026-12-23', items: [
-        '다크 모드를 검정과 노랑으로 바꿨습니다.',
-        '설정에서 화면 모드를 밝게 또는 어둡게 선택할 수 있습니다.',
-        '원본 비교에서 두 그림이 어긋나 보이던 문제를 수정했습니다.',
-        '큰 그림을 여러 장 번역할 때 앱이 꺼지거나 일부 장을 건너뛰던 문제를 줄였습니다.',
-        '장수가 많아도 다른 앱을 쓰는 동안 끝까지 번역됩니다.',
-        '문제가 생기면 오류 기록이 개발자에게 자동으로 전송됩니다. 그림과 대사는 보내지 않습니다.',
-        '전체 저장한 그림이 사진 앱에서 페이지 순서대로 정렬되도록 수정했습니다.',
-        '말풍선만 남고 그림이 까맣게 보이던 문제를 수정했습니다. 이미 까맣게 된 장은 앱을 열면 다시 그립니다.',
-        "'페이지 정리'에서 여러 장을 선택해 한꺼번에 끌어 옮길 수 있습니다.",
-        '선택한 페이지를 맨 앞이나 맨 뒤로 바로 옮길 수 있습니다.',
-        '끌 때 들어갈 자리가 선으로 표시되고, 화면 끝에서는 자동으로 스크롤됩니다.',
+        '여러 장을 번역할 때 앱이 꺼지던 문제를 줄였습니다.',
+        "'페이지 정리'에서 여러 장을 한꺼번에 옮길 수 있습니다.",
       ] },
       { date: '2026-12-22', items: [
         '다른 앱을 쓰는 동안에도 번역이 계속됩니다.',
-        '번역 중에 다른 앱으로 이동했다가 돌아오면, 기다리지 않고 바로 이어서 번역합니다.',
-        '다른 앱에 다녀와도 번역이 일시정지되지 않습니다.',
       ] },
       { date: '2026-12-16', items: [
-        "'모두 삭제' 확인 버튼의 글자가 버튼 밖으로 넘치던 문제를 수정했습니다.",
-        '새 버전이 나오면 앱으로 돌아올 때 자동으로 적용됩니다.',
-        '설정에 업데이트 내역을 추가했습니다.',
-        '화면을 흰 바탕과 검은 버튼으로 단순하게 바꿨습니다. 다크 모드도 지원합니다.',
-        '처음 사용하는 분께만 안내가 표시됩니다. 설정 > 처음 안내 보기에서 다시 볼 수 있습니다.',
-        '사진을 추가하면 자동으로 번역합니다. 설정에서 수동으로 바꿀 수 있습니다.',
-        '붙여넣기를 찾기 쉽게 바꿨고, 여러 장을 이어서 붙여넣을 수 있습니다.',
-        '번역본을 한 번에 모두 저장할 수 있습니다. 페이지를 삭제한 직후에는 실행 취소할 수 있습니다.',
-      ] },
-      { date: '2026-12-14', items: [
-        '다른 앱에서 복사한 그림을 붙여넣어 추가할 수 있습니다.',
-      ] },
-      { date: '2026-12-12', items: [
-        '사진을 선택한 순서대로 추가됩니다.',
-        "'내 만화'에서 새 만화를 시작하고, 24시간 동안 이전 만화를 다시 볼 수 있습니다.",
-      ] },
-      { date: '2026-12-11', items: [
-        '번역을 일시정지하고 남은 장부터 이어서 할 수 있습니다.',
-        '연결이 끊기거나 한도에 걸리면 잠시 기다렸다가 자동으로 다시 시도합니다.',
-        '뒤 페이지를 번역하는 동안 보던 페이지가 바뀌지 않습니다.',
-        '전체화면에서 두 손가락으로 확대할 수 있습니다.',
-        '문제가 생기면 설정에서 기록을 복사해 보낼 수 있습니다.',
+        '사진을 추가하면 자동으로 번역합니다.',
+        '번역본을 한 번에 모두 저장할 수 있습니다.',
       ] },
     ];
 
@@ -1775,6 +1761,7 @@
       setupFileDragDrop();
       setupPaste();
       setupManagerDrag();
+      setupSheetPull();
       setupViewerGestures();
       setupFullscreenGestures();
       setupTouchSlider();
@@ -4342,6 +4329,65 @@
       }, 240);
     }
 
+    // Pull a sheet down to close it: from its top part any time, from its content
+    // only when that is scrolled to the top (otherwise the finger is scrolling).
+    function setupSheetPull() {
+      document.querySelectorAll('.sheet-panel').forEach((panel) => {
+        const backdrop = panel.previousElementSibling;
+        let pull = null;
+
+        const release = (canClose, now = 0) => {
+          if (!pull) return;
+          const { active, dy, recent } = pull;
+          pull = null;
+          if (!active) return;
+          panel.style.transition = backdrop.style.transition = '';
+          const from = recent.find((r) => now - r.t < 100); // speed over the last 0.1 s
+          const speed = from ? (recent.at(-1).y - from.y) / Math.max(1, now - from.t) : 0;
+          panel.offsetHeight; // apply the transition before moving on from here
+          if (canClose && (dy > Math.min(120, panel.offsetHeight / 4) || (dy > 24 && speed > 0.35))) {
+            const { id } = panel.parentElement;
+            if (id === 'welcomeSheet') closeWelcome();
+            else closeSheet(id);
+          }
+          panel.style.transform = backdrop.style.opacity = '';
+        };
+
+        panel.addEventListener('touchstart', (e) => {
+          if (e.touches.length > 1) { release(false); return; }
+          if (e.target.closest('input, textarea')) return;
+          let scroller = e.target;
+          while (scroller !== panel && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
+            scroller = scroller.parentElement;
+          }
+          if (scroller !== panel && scroller.scrollTop > 0) return;
+          const t = e.touches[0];
+          pull = { x: t.clientX, y: t.clientY, recent: [{ t: e.timeStamp, y: t.clientY }], dy: 0, active: false };
+        }, { passive: true });
+
+        panel.addEventListener('touchmove', (e) => {
+          if (!pull) return;
+          if (e.defaultPrevented) { release(false); pull = null; return; } // a page is being dragged
+          const t = e.touches[0];
+          const dy = t.clientY - pull.y;
+          if (!pull.active) {
+            if (Math.hypot(t.clientX - pull.x, dy) < 4) return;
+            if (dy <= Math.abs(t.clientX - pull.x)) { pull = null; return; } // scrolling up or sideways
+            pull.active = true;
+            panel.style.transition = backdrop.style.transition = 'none';
+          }
+          if (e.cancelable) e.preventDefault();
+          pull.recent.push({ t: e.timeStamp, y: t.clientY });
+          pull.dy = Math.max(0, dy);
+          panel.style.transform = `translateY(${pull.dy}px)`;
+          backdrop.style.opacity = String(1 - pull.dy / panel.offsetHeight);
+        }, { passive: false });
+
+        panel.addEventListener('touchend', (e) => release(true, e.timeStamp));
+        panel.addEventListener('touchcancel', () => release(false));
+      });
+    }
+
     function renderSettingsUI() {
       const hasKey = !!state.settings.apiKey;
       document.getElementById('apiKeyInput').value = state.settings.apiKey;
@@ -4351,13 +4397,13 @@
       [['flash', 'modelFlash'], ['pro', 'modelPro']].forEach(([key, elId]) => {
         const active = state.settings.model === key;
         document.getElementById(elId).className = active
-          ? 'py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
+          ? 'quiet py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
           : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
       });
       const badge = document.getElementById('connectionBadge');
       badge.textContent = hasKey ? '내 키' : '기본 키';
       badge.className = hasKey
-        ? 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary border border-primary text-onprimary'
+        ? 'quiet text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary border border-primary text-onprimary'
         : 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-paper border border-line text-ink';
       document.getElementById('connectionDesc').textContent = hasKey
         ? `내 키(…${state.settings.apiKey.slice(-4)})로 번역합니다.`
@@ -4368,13 +4414,13 @@
 
       [['system', 'themeSystem'], ['light', 'themeLight'], ['dark', 'themeDark']].forEach(([key, elId]) => {
         document.getElementById(elId).className = getTheme() === key
-          ? 'py-2.5 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold'
+          ? 'quiet py-2.5 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold'
           : 'py-2.5 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold';
       });
 
       [[true, 'autoModeOn'], [false, 'autoModeOff']].forEach(([on, elId]) => {
         document.getElementById(elId).className = state.settings.autoTranslate === on
-          ? 'py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
+          ? 'quiet py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
           : 'py-2 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold transition-colors';
       });
       document.getElementById('autoModeDesc').textContent = state.settings.autoTranslate
