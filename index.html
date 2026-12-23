@@ -3,8 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <script>
+    // Runs before the first paint so the wrong colors never flash.
+    // Saved choice: 'light' | 'dark'; nothing saved = follow the phone's setting.
+    const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+    function getTheme() {
+      try { return localStorage.getItem('manga_tr_theme') || 'system'; } catch (_) { return 'system'; }
+    }
+    function applyTheme(theme = getTheme()) {
+      const dark = theme === 'dark' || (theme !== 'light' && systemDark.matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document.querySelector('meta[name="theme-color"]').content = dark ? '#121212' : '#FFFFFF';
+    }
+    applyTheme();
+    systemDark.addEventListener('change', () => applyTheme());
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="말풍선 번역기" />
@@ -35,6 +49,9 @@
             onprimary: 'rgb(var(--c-onprimary) / <alpha-value>)',
             muted: 'rgb(var(--c-muted) / <alpha-value>)',     // secondary text
             line: 'rgb(var(--c-line) / <alpha-value>)',       // borders
+            done: 'rgb(var(--c-done) / <alpha-value>)',       // translated mark
+            logo: 'rgb(var(--c-logo) / <alpha-value>)',
+            onlogo: 'rgb(var(--c-onlogo) / <alpha-value>)',
           }
         }
       }
@@ -47,8 +64,15 @@
   <style>
     /* Korean: break lines between words, not inside them */
     body { word-break: keep-all; overflow-wrap: anywhere; }
+    /* Small buttons get a touch area of about 44px without looking bigger */
+    #prevPageBtn, #nextPageBtn { position: absolute; }
+    header button, .sheet-panel button[aria-label="닫기"], .session-card button, #selectModeBtn, #clearAllBtn { position: relative; }
+    header button::after, .sheet-panel button[aria-label="닫기"]::after, .session-card button::after, #selectModeBtn::after, #clearAllBtn::after,
+    #prevPageBtn::after, #nextPageBtn::after {
+      content: ''; position: absolute; inset: -6px -3px;
+    }
     /* Soft cool paper + navy ink + highlighter yellow; easier on the eyes than black on cream.
-       Dark mode follows the phone's setting. Values are "R G B" for Tailwind alpha support. */
+       Dark mode: data-theme is set by the script in <head>. Values are "R G B" for Tailwind alpha support. */
     :root {
       --c-paper: 255 255 255;   /* #FFFFFF page and sheets */
       --c-surface: 244 245 247; /* #F4F5F7 grouped boxes, secondary buttons */
@@ -58,20 +82,24 @@
       --c-line: 229 232 235;    /* #E5E8EB dividers */
       --c-primary: 25 31 40;    /* main buttons: same as text, no extra color */
       --c-onprimary: 255 255 255;
+      --c-done: 16 185 129;     /* dot on translated pages */
+      --c-logo: 25 31 40;
+      --c-onlogo: 255 255 255;
       color-scheme: light;
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --c-paper: 18 20 23;      /* #121417 */
-        --c-surface: 30 33 38;    /* #1E2126 */
-        --c-ink: 236 238 241;     /* #ECEEF1 */
-        --c-onink: 18 20 23;
-        --c-muted: 160 167 177;   /* #A0A7B1 */
-        --c-line: 46 50 56;       /* #2E3238 */
-        --c-primary: 236 238 241;
-        --c-onprimary: 18 20 23;
-        color-scheme: dark;
-      }
+    :root[data-theme="dark"] {
+      --c-paper: 18 18 18;
+      --c-surface: 34 34 34;
+      --c-ink: 240 240 240;
+      --c-onink: 18 18 18;
+      --c-muted: 168 168 168;
+      --c-line: 54 54 54;
+      --c-primary: 255 196 0;   /* yellow with black text */
+      --c-onprimary: 18 18 18;
+      --c-done: 255 196 0;
+      --c-logo: 0 0 0;
+      --c-onlogo: 255 196 0;
+      color-scheme: dark;
     }
     html, body {
       height: 100%;
@@ -160,7 +188,7 @@
     <header class="h-[52px] shrink-0 px-4 bg-paper border-b border-line flex items-center justify-between z-20">
       <div class="flex items-center gap-2.5 min-w-0">
         <span class="flex items-center gap-2 min-w-0">
-          <span class="w-7 h-7 rounded-lg bg-primary text-onprimary flex items-center justify-center shrink-0" aria-hidden="true">
+          <span class="w-7 h-7 rounded-lg bg-logo text-onlogo flex items-center justify-center shrink-0" aria-hidden="true">
             <i data-lucide="message-circle" stroke-width="2.25" class="w-4 h-4"></i>
           </span>
           <span class="text-[16px] font-extrabold tracking-tight text-ink truncate">말풍선 번역기</span>
@@ -177,7 +205,7 @@
           onclick="openPageManager()"
           class="hidden h-8 px-2.5 rounded-lg bg-surface text-ink active:bg-ink/5 text-[12px] font-semibold flex items-center gap-1.5 transition-colors"
         >
-          <i data-lucide="layout-grid" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+          <i data-lucide="layout-grid" stroke-width="1.75" class="w-3.5 h-3.5 max-[400px]:hidden"></i>
           <span>페이지 정리</span>
         </button>
 
@@ -331,7 +359,7 @@
               <!-- Subtle Hold Hint -->
               <div
                 id="holdHintBadge"
-                class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-ink/75 text-onink text-[11px] font-medium pointer-events-none whitespace-nowrap"
+                class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-black/75 text-white text-[11px] font-medium pointer-events-none whitespace-nowrap"
               >
                 길게 누르면 원본을 볼 수 있습니다
               </div>
@@ -340,16 +368,16 @@
             <!-- B. Comparison Slider Area (swipe disabled while dragging) -->
             <div
               id="sliderArea"
-              class="hidden slider-touch-zone relative flex items-center justify-center max-w-full max-h-full overflow-hidden rounded-lg"
+              class="hidden slider-touch-zone relative w-full h-full overflow-hidden rounded-lg"
               oncontextmenu="return false;"
             >
-              <img id="sliderAfterImg" src="" alt="번역본" class="block max-w-full max-h-full object-contain pointer-events-none" />
+              <img id="sliderAfterImg" src="" alt="번역본" class="absolute inset-0 w-full h-full object-contain pointer-events-none" />
 
               <div id="sliderBeforeClip" class="absolute inset-0 overflow-hidden pointer-events-none" style="clip-path: inset(0 50% 0 0);">
                 <img id="sliderBeforeImg" src="" alt="원본" class="block w-full h-full object-contain pointer-events-none" />
               </div>
 
-              <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-ink/80 text-onink text-[11px] font-semibold pointer-events-none">원본</span>
+              <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/80 text-white text-[11px] font-semibold pointer-events-none">원본</span>
               <span class="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-surface/95 text-ink border border-line text-[11px] font-semibold pointer-events-none">한국어</span>
 
               <!-- Draggable Divider -->
@@ -811,6 +839,16 @@
             <div id="changelogList" class="px-3.5 pb-3.5 space-y-3"></div>
           </details>
 
+          <!-- Light / dark -->
+          <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
+            <label class="text-[12px] font-bold text-ink">화면 모드</label>
+            <div class="grid grid-cols-3 gap-2">
+              <button id="themeSystem" onclick="setTheme('system')">기기 설정</button>
+              <button id="themeLight" onclick="setTheme('light')">밝게</button>
+              <button id="themeDark" onclick="setTheme('dark')">어둡게</button>
+            </div>
+          </div>
+
           <!-- Auto / manual translation -->
           <div class="bg-surface rounded-xl p-3.5 space-y-2.5">
             <label class="text-[12px] font-bold text-ink">번역 시작</label>
@@ -834,7 +872,7 @@
                 type="password"
                 autocomplete="off"
                 placeholder="내 Gemini API 키 (선택)"
-                class="flex-1 h-10 px-3 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink"
+                class="min-w-0 flex-1 h-10 px-3 rounded-lg border border-line bg-paper text-[13px] text-ink focus:outline-none focus:border-ink"
               />
               <button
                 onclick="saveApiKey()"
@@ -1090,11 +1128,14 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-23h';
+    const APP_VERSION = '2026-12-23i';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
       { date: '2026-12-23', items: [
+        '다크 모드를 검정과 노랑으로 바꿨습니다.',
+        '설정에서 화면 모드를 밝게 또는 어둡게 선택할 수 있습니다.',
+        '원본 비교에서 두 그림이 어긋나 보이던 문제를 수정했습니다.',
         '큰 그림을 여러 장 번역할 때 앱이 꺼지거나 일부 장을 건너뛰던 문제를 줄였습니다.',
         '장수가 많아도 다른 앱을 쓰는 동안 끝까지 번역됩니다.',
         '문제가 생기면 오류 기록이 개발자에게 자동으로 전송됩니다. 그림과 대사는 보내지 않습니다.',
@@ -1809,7 +1850,7 @@
       const el = document.createElement('div');
       const colorClass = type === 'error'
         ? 'bg-red-600 text-white'
-        : 'bg-primary text-onprimary';
+        : 'bg-ink text-onink';
 
       el.className = `${colorClass} px-3.5 py-2 rounded-xl text-[12px] font-semibold shadow-md transition-all duration-200 opacity-0 -translate-y-1 text-center max-w-[92%]`;
       el.textContent = message;
@@ -2856,7 +2897,7 @@
         card.innerHTML = `
           <img src="${p.translatedUrl || p.originalUrl}" alt="${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
           <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-onink text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
-          ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-surface"></span>' : ''}
+          ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-done ring-1 ring-surface"></span>' : ''}
           ${!p.translatedUrl && p.failed ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500 ring-1 ring-surface"></span>' : ''}
           ${p === state.batchPage ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-ink ring-2 ring-surface animate-pulse"></span>' : ''}
         `;
@@ -3116,7 +3157,7 @@
     function showUndoToast(message, ms, onUndo) {
       const container = document.getElementById('toastContainer');
       const el = document.createElement('div');
-      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-primary text-onprimary text-[13px] font-semibold shadow-lg flex items-center gap-3';
+      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-ink text-onink text-[13px] font-semibold shadow-lg flex items-center gap-3';
       el.innerHTML = `<span></span><button type="button" class="h-8 px-3 rounded-lg bg-surface text-ink text-[12px] font-bold">실행 취소</button>`;
       el.querySelector('span').textContent = message;
       const close = () => el.remove();
@@ -3311,14 +3352,14 @@
         const remaining = nextBatchTargets();
         state.batchPaused = remaining.length > 0;
         const nextNo = remaining.length ? state.pages.indexOf(remaining[0]) + 1 : null;
-        state.pauseReason = err instanceof PausedError ? '일시정지했습니다.' : `${err.message} 번역을 일시정지했습니다.`;
+        state.pauseReason = err instanceof PausedError ? '일시정지했습니다.' : err.message;
         if (err instanceof PausedError) {
           logEvent('info', 'batch_paused', { reason: 'user', done, remaining: remaining.length, nextPage: nextNo });
           showToast(nextNo ? `일시정지했습니다. '이어서 번역'을 누르면 ${nextNo}번째부터 계속합니다.` : '일시정지했습니다.');
         } else {
           console.error(err);
           logEvent('warn', 'batch_paused', { reason: err.code, done, remaining: remaining.length, nextPage: nextNo });
-          showToast(`${err.message} 번역을 일시정지했습니다.${nextNo ? ` '이어서 번역'을 누르면 ${nextNo}번째부터 계속합니다.` : ''}`, 'error');
+          showToast(remaining.length ? '번역을 일시정지했습니다.' : err.message, 'error'); // the reason stays in the bar below
           if (err.code === 'KEY' || err.daily) openSheet('settingsSheet');
         }
       } finally {
@@ -4325,6 +4366,12 @@
       document.getElementById('fontScaleSlider').value = state.settings.fontScale;
       document.getElementById('fontScaleLabel').textContent = `${Math.round(state.settings.fontScale * 100)}%`;
 
+      [['system', 'themeSystem'], ['light', 'themeLight'], ['dark', 'themeDark']].forEach(([key, elId]) => {
+        document.getElementById(elId).className = getTheme() === key
+          ? 'py-2.5 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold'
+          : 'py-2.5 px-1.5 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold';
+      });
+
       [[true, 'autoModeOn'], [false, 'autoModeOff']].forEach(([on, elId]) => {
         document.getElementById(elId).className = state.settings.autoTranslate === on
           ? 'py-2 px-1.5 rounded-lg border border-primary bg-primary text-onprimary text-[12px] font-semibold transition-colors'
@@ -4333,6 +4380,12 @@
       document.getElementById('autoModeDesc').textContent = state.settings.autoTranslate
         ? '그림을 추가하면 바로 번역합니다.'
         : "그림만 추가해 두고, '이 페이지 번역'이나 '전체 번역'을 누를 때 번역합니다.";
+    }
+
+    function setTheme(theme) {
+      try { localStorage.setItem('manga_tr_theme', theme); } catch (_) {}
+      applyTheme(theme);
+      renderSettingsUI();
     }
 
     function setAutoTranslate(on) {
