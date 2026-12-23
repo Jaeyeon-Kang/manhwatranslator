@@ -14,8 +14,9 @@ const { callGemini, MODEL } = require('./_lib/gemini');
 const { redis, enabled } = require('./_lib/redis');
 
 const KEEP_SEC = 24 * 60 * 60;
-const BUDGET_MS = 270 * 1000;          // vercel.json maxDuration is 300s
+const BUDGET_MS = Number(process.env.JOB_BUDGET_MS) || 270 * 1000;          // vercel.json maxDuration is 300s
 const GAP_MS = Number(process.env.JOB_GAP_MS) || 6000;
+const CALL_MS = BUDGET_MS * 0.22;      // time a Gemini call needs, kept free at the end of a run
 const MAX_HOPS = 8;                    // how often a waiting page may move on to a fresh function run
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -127,14 +128,16 @@ module.exports = async function handler(req, res) {
   for (let attempt = 1; attempt <= 6; attempt++) {
     const start = attempt === 1 && heldTicket ? Math.min(heldTicket, Date.now() + 600000) : await takeTicket(extraWait).catch(() => Date.now());
     const left = started + BUDGET_MS - Date.now();
-    if (start - Date.now() > left - 60000) { // not enough time left for a Gemini call
+    if (start - Date.now() > left - CALL_MS) { // its turn comes too late for this run
+      // Wait here as long as possible first, so every hand-over brings the turn minutes closer.
+      if (hop < MAX_HOPS) await sleep(Math.max(0, left - CALL_MS / 4));
       if (hop < MAX_HOPS && await handOver(req, { id, base64Data, mimeType, tone, hop: hop + 1, ticket: start })) {
         return res.status(202).json({ status: 'running' });
       }
       break;
     }
     await sleep(Math.max(0, start - Date.now()));
-    out = await callGemini({ base64Data, mimeType, tone, reqId: id, apiKey, timeoutMs: Math.min(55000, started + BUDGET_MS - Date.now()) });
+    out = await callGemini({ base64Data, mimeType, tone, reqId: id, apiKey, timeoutMs: Math.min(55000, Math.max(1000, started + BUDGET_MS - Date.now())) });
     if (!retryable(out)) break;
     const b = out.body || {};
     extraWait = b.retryAfterSec != null ? (b.retryAfterSec + 2) * 1000 : [4, 10, 20, 40, 60][attempt - 1] * 1000;
