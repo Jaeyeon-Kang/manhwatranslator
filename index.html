@@ -899,16 +899,23 @@
           <div class="bg-surface rounded-xl p-3.5 space-y-2">
             <p class="text-[12px] font-bold text-ink">문제가 생겼을 때</p>
             <p class="text-[11px] text-muted leading-relaxed">
-              문제가 생기면 기록을 복사해 개발자에게 보내 주세요.
+              문제가 생기면 오류 기록이 개발자에게 자동으로 전송되고, 14일 후 삭제됩니다.
+              그림, 파일 이름, 대사, API 키는 보내지 않습니다.
             </p>
             <p id="logSummary" class="text-[11px] font-semibold text-ink"></p>
             <div class="flex gap-2">
               <button
-                onclick="copyLogForAI()"
-                class="flex-1 h-9 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                onclick="sendLogNow(this)"
+                class="flex-1 h-9 rounded-lg bg-primary active:bg-primary/85 text-onprimary text-[12px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
-                <i data-lucide="clipboard-copy" stroke-width="1.75" class="w-3.5 h-3.5"></i>
-                <span>기록 복사</span>
+                <i data-lucide="send" stroke-width="1.75" class="w-3.5 h-3.5"></i>
+                <span>지금 보내기</span>
+              </button>
+              <button
+                onclick="copyLogForAI()"
+                class="h-9 px-3 rounded-lg border border-line bg-paper text-ink text-[12px] font-semibold active:bg-ink/10"
+              >
+                복사
               </button>
               <button
                 onclick="clearLog()"
@@ -1095,11 +1102,14 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-23f';
+    const APP_VERSION = '2026-12-23g';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     const CHANGELOG = [
       { date: '2026-12-23', items: [
+        '큰 그림을 여러 장 번역할 때 앱이 꺼지거나 일부 장을 건너뛰던 문제를 줄였습니다.',
+        '장수가 많아도 다른 앱을 쓰는 동안 끝까지 번역됩니다.',
+        '문제가 생기면 오류 기록이 개발자에게 자동으로 전송됩니다. 그림과 대사는 보내지 않습니다.',
         '전체 저장한 그림이 사진 앱에서 페이지 순서대로 정렬되도록 수정했습니다.',
         '말풍선만 남고 그림이 까맣게 보이던 문제를 수정했습니다. 이미 까맣게 된 장은 앱을 열면 다시 그립니다.',
         "'페이지 정리'에서 여러 장을 선택해 한꺼번에 끌어 옮길 수 있습니다.",
@@ -1192,6 +1202,58 @@
         localStorage.setItem(LOG_KEY, JSON.stringify(arr));
       } catch (_) {}
       (level === 'error' ? console.error : console.log)('[log]', event, data);
+      if (level !== 'info' && REPORT_EVENTS.has(event)) scheduleReport();
+    }
+
+    // ---- Problem reports to the developer ----
+    const REPORT_EVENTS = new Set(['js_error', 'unhandled_rejection', 'session_save_failed', 'session_list_failed',
+      'session_init_failed', 'image_load_failed', 'page_skipped', 'batch_paused', 'draw_blank', 'repair_failed',
+      'save_all_share_failed', 'job_lost', 'app_died_midway']);
+    const REPORT_GAP_MS = 10 * 60 * 1000;
+    let reportTimer = null;
+
+    // At most one automatic report per 10 minutes; the wait also lets the rest of the story get logged.
+    function scheduleReport() {
+      if (reportTimer) return;
+      let last = 0;
+      try { last = Number(localStorage.getItem('manga_tr_last_report')) || 0; } catch (_) {}
+      reportTimer = setTimeout(() => {
+        reportTimer = null;
+        sendReport(true);
+      }, Math.max(8000, last + REPORT_GAP_MS - Date.now()));
+    }
+
+    async function sendReport(auto) {
+      const entries = readLog().map(({ name, pickerOrder, rawSample, detail, ...rest }) => (
+        rest.serverCode === 'UPSTREAM' ? { ...rest, detail } : rest // file names and dialogue stay on the phone
+      ));
+      try {
+        const res = await fetch('/api/log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: APP_VERSION, ua: navigator.userAgent, auto, entries: auto ? entries.slice(-120) : entries })
+        });
+        if (res.ok && auto) localStorage.setItem('manga_tr_last_report', String(Date.now()));
+        return res.ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function sendLogNow(btn) {
+      btn.disabled = true;
+      const ok = await sendReport(false);
+      btn.disabled = false;
+      showToast(ok ? '기록을 보냈습니다. 감사합니다.' : '보내지 못했습니다. 잠시 후 다시 시도하세요.', ok ? 'default' : 'error');
+    }
+
+    // A batch that has no ending in the log means iPhone closed the app in the middle of it.
+    function noteIfDiedMidway() {
+      const log = readLog();
+      const last = (names) => log.findLastIndex((e) => names.includes(e.event));
+      if (last(['batch_start']) > last(['batch_done', 'batch_paused', 'update_reload', 'app_start'])) {
+        logEvent('warn', 'app_died_midway', { visibility: log[last(['visibility_change'])]?.visibility || 'visible' });
+      }
     }
 
     function buildLogReport() {
@@ -1677,6 +1739,7 @@
     // =========================================================================
     window.addEventListener('DOMContentLoaded', () => {
       loadSettings();
+      noteIfDiedMidway();
       logEvent('info', 'app_start', { version: APP_VERSION, ua: navigator.userAgent, ownKey: Boolean(state.settings.apiKey) });
       lucide.createIcons();
       setupFileInput();
@@ -3288,6 +3351,7 @@
           if (state.pages.length >= 2) maybeShowZenkai();
         }
         logEvent('info', 'batch_done', { done, skipped });
+        if (skipped) setTimeout(repairBlankPages, 1500);
         showToast(skipped ? `${done}장을 번역했습니다. ${skipped}장은 번역하지 못해 건너뛰었습니다.` : `${done}장을 모두 번역했습니다.`);
       } catch (err) {
         const remaining = nextBatchTargets();
@@ -3447,7 +3511,9 @@
     async function translateSinglePage(page, stepNum, totalSteps) {
       const prefix = totalSteps > 1 ? `[${stepNum}/${totalSteps}] ` : '';
       const ctx = { page: state.pages.indexOf(page) + 1, name: page.name };
-      let bubbles = await collectJob(page, prefix, ctx);
+      let bubbles = page.failed?.code === 'DRAW' && page.bubbles?.length
+        ? page.bubbles // already translated, only the drawing failed
+        : await collectJob(page, prefix, ctx);
       if (!bubbles) {
         setProgress(true, `${prefix}그림 준비하는 중…`, 20);
         const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
@@ -3495,12 +3561,13 @@
     }
 
     // Draws an image onto a new canvas. When iPhone runs short of canvas memory drawImage silently
-    // draws nothing, so check the result and try again after giving it time to free memory.
-    async function drawToCanvas(url, maxSide = Infinity) {
+    // draws nothing, so check the result and try again after giving it time to free memory,
+    // smaller each time in the end (6 megapixels is still far sharper than the phone's screen).
+    async function drawToCanvas(url, { maxSide = Infinity, maxPixels = [6e6, 6e6, 3.5e6, 2e6] } = {}) {
       const TRIES = 4;
       for (let attempt = 1; ; attempt++) {
         const img = await loadImage(url);
-        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight), Math.sqrt(maxPixels[attempt - 1] / (img.naturalWidth * img.naturalHeight)));
         const w = Math.max(1, Math.round(img.naturalWidth * scale));
         const h = Math.max(1, Math.round(img.naturalHeight * scale));
         const canvas = document.createElement('canvas');
@@ -3525,15 +3592,26 @@
         }
         releaseCanvas(canvas);
         logEvent('warn', 'draw_blank', { attempt, w, h });
-        if (attempt === TRIES) throw new TranslateError('DRAW', '그림을 그리지 못했습니다. 앱을 닫았다가 다시 열어 주세요.');
+        if (attempt === TRIES) throw new TranslateError('DRAW', '메모리가 부족해 그림을 그리지 못했습니다. 잠시 후 다시 그립니다.');
         await sleep(300 * attempt);
       }
     }
 
-    // Pages drawn by older versions may be saved with a see-through background: draw those again.
+    // Draws again what is translated but has no proper picture: pages that hit the memory limit,
+    // and pages older versions saved with a see-through background.
     async function repairBlankPages() {
       for (const page of [...state.pages]) {
-        if (!page.translatedUrl || page.drawnOk || !state.pages.includes(page)) continue;
+        if (!state.pages.includes(page)) continue;
+        if (!page.translatedUrl && page.failed?.code === 'DRAW' && page.bubbles?.length) {
+          try {
+            await renderTranslatedCanvas(page);
+            page.failed = null;
+            logEvent('info', 'page_redrawn', { page: state.pages.indexOf(page) + 1 });
+            renderUI();
+          } catch (_) { /* drawToCanvas has logged it; tried again next time the comic opens */ }
+          continue;
+        }
+        if (!page.translatedUrl || page.drawnOk) continue;
         try {
           const img = await loadImage(page.translatedUrl);
           const w = 60;
@@ -3559,7 +3637,7 @@
     }
 
     async function compressImageForApi(url, maxSide = 1280) {
-      const { canvas } = await drawToCanvas(url, maxSide);
+      const { canvas } = await drawToCanvas(url, { maxSide });
       const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
       releaseCanvas(canvas);
       return { base64, mimeType: 'image/jpeg' };
@@ -3923,6 +4001,19 @@
     // =========================================================================
     // CANVAS TYPESETTING ENGINE
     // =========================================================================
+    // Drops metadata Safari adds to a JPEG, so the date added when saving is the only one.
+    async function withoutExif(jpeg) {
+      const b = new DataView(await jpeg.slice(0, 65536).arrayBuffer());
+      const keep = [jpeg.slice(0, 2)];
+      let at = 2;
+      while (at + 4 <= b.byteLength && b.getUint8(at) === 0xFF && b.getUint8(at + 1) !== 0xDA) {
+        const end = at + 2 + b.getUint16(at + 2);
+        if (b.getUint8(at + 1) !== 0xE1) keep.push(jpeg.slice(at, end));
+        at = end;
+      }
+      return new Blob([...keep, jpeg.slice(at)], { type: 'image/jpeg' });
+    }
+
     async function renderTranslatedCanvas(page) {
       const { canvas, ctx, w, h } = await drawToCanvas(page.originalUrl);
       const scaleFactor = state.settings.fontScale || 1.0;
@@ -3956,8 +4047,10 @@
         drawFittedKoreanText(ctx, bubble.translated.trim(), cx, cy, bw * 0.88, bh * 0.86, scaleFactor);
       }
 
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      // JPEG: a page as PNG takes several times the memory, and iPhone kills the app when it runs out.
+      const drawn = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
       releaseCanvas(canvas);
+      const blob = drawn && await withoutExif(drawn);
       if (!blob) throw new TranslateError('DRAW', '번역된 그림을 만들지 못했습니다.');
       if (page.translatedUrl) URL.revokeObjectURL(page.translatedUrl);
       page.translatedBlob = blob;
@@ -4116,10 +4209,10 @@
       if (!page || !page.translatedBlob) return;
 
       const baseName = page.name.replace(/\.[^.]+$/, '');
-      const fileName = `${baseName}_ko.png`;
+      const fileName = `${baseName}_ko.${pictureExt(page.translatedBlob)}`;
 
       try {
-        const file = new File([page.translatedBlob], fileName, { type: 'image/png' });
+        const file = new File([page.translatedBlob], fileName, { type: page.translatedBlob.type });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title: fileName });
           return;
@@ -4141,24 +4234,31 @@
       return ~c >>> 0;
     }
 
-    // Adds a "date taken" to a PNG (the same eXIf chunk iPhone screenshots carry), without re-encoding.
-    // Photos sorts by it, so pages saved together stay in page order.
-    function withTakenDate(pngBlob, date) {
+    // Adds a "date taken" to a picture without re-encoding it. Photos sorts by it,
+    // so pages saved together stay in page order. (Pages drawn before 2026-12-23 are PNG.)
+    function withTakenDate(blob, date) {
       const two = (n) => String(n).padStart(2, '0');
       const taken = `${date.getFullYear()}:${two(date.getMonth() + 1)}:${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}\0`;
       const east = -date.getTimezoneOffset();
       const offset = `${east < 0 ? '-' : '+'}${two(Math.floor(Math.abs(east) / 60))}:${two(Math.abs(east) % 60)}\0`;
       // TIFF header (8) + IFD0 with one entry (18) + Exif IFD with two entries (30) + the two strings
+      const png = blob.type === 'image/png';
       const LEN = 56 + taken.length + offset.length;
-      const chunk = new Uint8Array(12 + LEN);
+      const T = png ? 8 : 10; // where the TIFF data starts
+      const chunk = new Uint8Array(T + LEN + (png ? 4 : 0));
       const v = new DataView(chunk.buffer);
       const text = (at, str) => { for (let i = 0; i < str.length; i++) chunk[at + i] = str.charCodeAt(i); };
       const entry = (at, tag, type, count, value) => {
         v.setUint16(at, tag); v.setUint16(at + 2, type); v.setUint32(at + 4, count); v.setUint32(at + 8, value);
       };
-      const T = 8; // TIFF data starts after chunk length and type
-      v.setUint32(0, LEN);
-      text(4, 'eXIf');
+      if (png) {
+        v.setUint32(0, LEN);
+        text(4, 'eXIf');
+      } else {
+        v.setUint16(0, 0xFFE1);
+        v.setUint16(2, LEN + 8);
+        text(4, 'Exif\0\0');
+      }
       text(T, 'MM');
       v.setUint16(T + 2, 42);
       v.setUint32(T + 4, 8);
@@ -4169,10 +4269,12 @@
       entry(T + 40, 0x9011, 2, offset.length, 56 + taken.length); // OffsetTimeOriginal
       text(T + 56, taken);
       text(T + 56 + taken.length, offset);
-      v.setUint32(T + LEN, crc32(chunk.subarray(4, T + LEN)));
-      const HEAD = 33; // PNG signature + IHDR
-      return new Blob([pngBlob.slice(0, HEAD), chunk, pngBlob.slice(HEAD)], { type: 'image/png' });
+      if (png) v.setUint32(T + LEN, crc32(chunk.subarray(4, T + LEN)));
+      const HEAD = png ? 33 : 2; // PNG signature + IHDR, or the JPEG start marker
+      return new Blob([blob.slice(0, HEAD), chunk, blob.slice(HEAD)], { type: blob.type });
     }
+
+    const pictureExt = (blob) => (blob.type === 'image/png' ? 'png' : 'jpg');
 
     async function saveAllTranslated() {
       const translatedPages = state.pages.filter((p) => p.translatedBlob);
@@ -4185,8 +4287,8 @@
         const taken = now - (translatedPages.length - 1 - i) * 1000; // one second apart, last page = now
         return new File(
           [withTakenDate(p.translatedBlob, new Date(taken))],
-          `${String(i + 1).padStart(String(translatedPages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.png`,
-          { type: 'image/png', lastModified: taken }
+          `${String(i + 1).padStart(String(translatedPages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.${pictureExt(p.translatedBlob)}`,
+          { type: p.translatedBlob.type, lastModified: taken }
         );
       });
       try {
@@ -4203,7 +4305,7 @@
       for (let i = 0; i < translatedPages.length; i++) {
         const p = translatedPages[i];
         const baseName = p.name.replace(/\.[^.]+$/, '');
-        triggerBlobDownload(p.translatedBlob, `${String(i + 1).padStart(2, '0')}_${baseName}_ko.png`);
+        triggerBlobDownload(p.translatedBlob, `${String(i + 1).padStart(2, '0')}_${baseName}_ko.${pictureExt(p.translatedBlob)}`);
         await new Promise((r) => setTimeout(r, 180));
       }
       showToast(`${translatedPages.length}장을 저장하는 중입니다.`);

@@ -11,25 +11,13 @@
 // (KV_REST_API_URL + KV_REST_API_TOKEN, or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN).
 // Optional: JOB_GAP_MS, the spacing between Gemini calls across all jobs (default 6000).
 const { callGemini, MODEL } = require('./_lib/gemini');
+const { redis, enabled } = require('./_lib/redis');
 
 const KEEP_SEC = 24 * 60 * 60;
 const BUDGET_MS = 270 * 1000;          // vercel.json maxDuration is 300s
 const GAP_MS = Number(process.env.JOB_GAP_MS) || 6000;
+const MAX_HOPS = 8;                    // how often a waiting page may move on to a fresh function run
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
-
-const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-
-async function redis(...command) {
-  const res = await fetch(REDIS_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${REDIS_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(command)
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) throw new Error(`redis ${command[0]}: ${data.error || res.status}`);
-  return data.result;
-}
 
 // Hands out start times spaced GAP_MS apart across every running job, so many pages sent at
 // once reach Gemini one by one instead of all hitting the free per-minute limit together.
@@ -57,9 +45,27 @@ function retryable(out) {
   return ['TIMEOUT', 'FETCH_FAILED', 'EMPTY', 'PARSE'].includes(b.code);
 }
 
-module.exports = async function handler(req, res) {
-  const enabled = Boolean(REDIS_URL && REDIS_TOKEN);
+// A function run may last 5 minutes at most. A page whose turn comes later is handed to a new run:
+// post it again and hang up once it has arrived (the new run keeps going without us).
+async function handOver(req, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(`https://${req.headers.host}/api/job`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctrl.signal
+    });
+    return res.ok;
+  } catch (err) {
+    return err?.name === 'AbortError'; // still working after 5 seconds: it arrived
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
+module.exports = async function handler(req, res) {
   if (req.method === 'GET') {
     const id = String(req.query?.id || '');
     if (!enabled || !id) return res.status(200).json({ enabled });
@@ -90,15 +96,23 @@ module.exports = async function handler(req, res) {
     try { body = JSON.parse(body); } catch (_) { body = null; }
   }
   const { id, base64Data, mimeType, tone } = body || {};
+  const hop = Math.min(MAX_HOPS, Math.max(0, Math.floor(Number(body?.hop) || 0)));
+  const heldTicket = hop ? Number(body.ticket) || 0 : 0; // the turn it was already waiting for
   if (!ID_RE.test(String(id || ''))) return res.status(400).json({ error: '잘못된 작업 번호입니다.' });
   if (typeof base64Data !== 'string' || !base64Data) return res.status(400).json({ error: '이미지 데이터가 없습니다.' });
 
   const started = Date.now();
   try {
     // Same page sent twice (the phone lost the first answer): never pay for Gemini twice.
-    const claimed = await redis('SET', `job:${id}`, JSON.stringify({ status: 'running', since: started }), 'NX', 'EX', String(KEEP_SEC));
+    const claim = JSON.stringify({ status: 'running', since: started, hop });
+    let claimed = await redis('SET', `job:${id}`, claim, 'NX', 'EX', String(KEEP_SEC));
+    let prev = {};
     if (claimed !== 'OK') {
-      const prev = JSON.parse((await redis('GET', `job:${id}`)) || '{}');
+      prev = JSON.parse((await redis('GET', `job:${id}`)) || '{}');
+      // Handed over from the previous run: take the job over from it.
+      if (hop && prev.status === 'running' && (prev.hop || 0) === hop - 1) claimed = await redis('SET', `job:${id}`, claim, 'EX', String(KEEP_SEC));
+    }
+    if (claimed !== 'OK') {
       if (prev.status === 'done') return res.status(200).json({ bubbles: prev.bubbles, model: prev.model, elapsedMs: 0, fromStore: true });
       if (prev.status === 'error') return res.status(prev.httpStatus || 502).json(prev.body || {});
       return res.status(202).json({ status: 'running' });
@@ -111,9 +125,14 @@ module.exports = async function handler(req, res) {
   let out = null;
   let extraWait = 0;
   for (let attempt = 1; attempt <= 6; attempt++) {
-    const start = await takeTicket(extraWait).catch(() => Date.now());
+    const start = attempt === 1 && heldTicket ? Math.min(heldTicket, Date.now() + 600000) : await takeTicket(extraWait).catch(() => Date.now());
     const left = started + BUDGET_MS - Date.now();
-    if (start - Date.now() > left - 60000) break; // not enough time left for a Gemini call
+    if (start - Date.now() > left - 60000) { // not enough time left for a Gemini call
+      if (hop < MAX_HOPS && await handOver(req, { id, base64Data, mimeType, tone, hop: hop + 1, ticket: start })) {
+        return res.status(202).json({ status: 'running' });
+      }
+      break;
+    }
     await sleep(Math.max(0, start - Date.now()));
     out = await callGemini({ base64Data, mimeType, tone, reqId: id, apiKey, timeoutMs: Math.min(55000, started + BUDGET_MS - Date.now()) });
     if (!retryable(out)) break;
