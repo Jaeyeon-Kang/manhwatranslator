@@ -1140,7 +1140,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-24c';
+    const APP_VERSION = '2026-12-24d';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
@@ -3909,7 +3909,9 @@
         '1. 각 텍스트 영역의 box_2d는 [ymin, xmin, ymax, xmax] 형식의 0~1000 정규화 정수 좌표로 정확히 텍스트를 감싸도록 지정하세요.',
         '2. 배경에 묻힌 단순 장식선이나 그림은 제외하고, 읽을 수 있는 일본어/외국어 대사와 나레이션만 포함하세요.',
         '3. 사각형 나레이션 박스는 shape를 "rect", 일반 둥근 말풍선은 "ellipse"로 지정하세요.',
-        '4. 반드시 JSON 형식으로만 응답하세요.'
+        '4. 반드시 JSON 형식으로만 응답하세요.',
+        '5. 원문이 반말이면 반말로 번역하고, 존댓말은 원문이 です·ます 같은 존댓말일 때만 쓰세요. 한 말풍선 안에서 반말과 존댓말을 섞지 마세요.',
+        '6. 형제 호칭(兄貴, 兄さん, お兄ちゃん 등)은 말하는 사람의 성별에 맞추세요. 남자가 말하면 "형", 여자가 말하면 "오빠"입니다. 그림과 대사로 판단하고, "오빠"는 말하는 사람이 여자인 것이 분명할 때만 쓰세요.'
       ].join('\n');
 
       const modelName = state.settings.model === 'pro' ? 'gemini-pro-latest' : 'gemini-flash-latest';
