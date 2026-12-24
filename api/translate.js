@@ -1,7 +1,7 @@
 // Vercel Serverless Function: POST /api/translate
 // Env vars (Vercel > Settings > Environment Variables):
 //   GEMINI_API_KEY  (required)  Gemini API key, never sent to the browser
-//   GEMINI_MODEL    (optional)  override the model, default gemini-3.5-flash-lite
+//   GEMINI_MODEL    (optional)  override the model, default gemini-3-flash-preview
 const { callGemini } = require('./_lib/gemini');
 
 module.exports = async function handler(req, res) {

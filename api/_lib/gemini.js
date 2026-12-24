@@ -1,7 +1,6 @@
 // Shared Gemini call used by /api/translate and /api/job.
-// Env: GEMINI_API_KEY (required), GEMINI_MODEL (optional, default gemini-3.5-flash-lite).
-// The model is named exactly: a "-latest" alias can move to a pricier model on its own.
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+// Env: GEMINI_API_KEY (required), GEMINI_MODEL (optional, default gemini-3-flash-preview)
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
 const TONE_GUIDE = {
@@ -82,6 +81,7 @@ async function callGemini({ base64Data, mimeType, tone, reqId = '', apiKey, time
       ]
     }],
     generationConfig: {
+      thinkingConfig: { thinkingLevel: 'low' }, // enough for tone and context; the default (high) is slow and costs more
       responseMimeType: 'application/json',
       responseSchema: RESPONSE_SCHEMA
     }
