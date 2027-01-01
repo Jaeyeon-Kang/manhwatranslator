@@ -1140,7 +1140,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2027-01-01a';
+    const APP_VERSION = '2027-01-01b';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
@@ -4071,7 +4071,7 @@
       let boxArea = 0;
       for (let i = 0; i < N; i++) if (own(i)) { bins[light[i] >> 3]++; boxArea++; }
       const bg = bins.indexOf(Math.max(...bins)) * 8 + 4;
-      const isPaper = (i) => Math.abs(light[i] - bg) < 40;
+      const isInk = (i) => Math.abs(light[i] - bg) > 45;
       const ink = bg < 128 ? '#FFFFFF' : '#18181B';
       const halo = bg < 128 ? '#18181B' : '#FFFFFF';
 
@@ -4103,12 +4103,12 @@
               if (!ids[j] && test(j)) { ids[j] = id; queue[tail++] = j; }
             }
           }
-          areas.push({ id, size: tail, within, rim, length: Math.max(right - left, bottom - top) + 1 });
+          areas.push({ id, first: s, size: tail, within, rim, left, right, top, bottom, length: Math.max(right - left, bottom - top) + 1 });
         }
         return { ids, areas: areas.slice(1) };
       };
 
-      const paper = label(isPaper, own, false);
+      const paper = label((i) => !isInk(i), own, false);
       const main = paper.areas.reduce((a, b) => (b.within > (a?.within || 0) ? b : a), null);
 
       // Lettering on busy art cannot be told apart from it: cover it like before.
@@ -4121,7 +4121,7 @@
         releaseCanvas(small);
         return { rects: [{ ...boxRect, w: box.w * 0.88, h: box.h * 0.86 }], ink, halo };
       };
-      if (!main || main.within < boxArea * 0.3) return cover();
+      if (!main) return cover();
 
       // Is that background a closed bubble? Inside = all that cannot be reached from the edge without crossing it.
       const outside = label((i) => paper.ids[i] !== main.id, () => false, true);
@@ -4135,46 +4135,110 @@
         if (paper.ids[i] === main.id && !pageEdge) open = true;
       }
       const inside = (i) => paper.ids[i] === main.id || !edgeIds.has(outside.ids[i]);
-      const near = inBox(box, 0.3);
-      const isInk = (i) => Math.abs(light[i] - bg) > 45;
-      let insideArea = 0, boxInside = 0, farInk = 0;
-      for (let i = 0; i < N; i++) {
-        if (!inside(i)) continue;
-        insideArea++;
-        if (own(i)) boxInside++;
-        if (isInk(i) && !near(i)) farInk++;
-      }
-      // A panel is closed too, but it has more in it than these letters.
-      const closed = !open && boxInside > boxArea * 0.5 && insideArea < boxArea * 12 && farInk < insideArea * 0.02;
+      let insideArea = 0;
+      for (let i = 0; i < N; i++) if (inside(i)) insideArea++;
+      const others = allBoxes.filter((b) => b !== box).map((b) => inBox(b, 0));
+      const centerOf = (a) => ((a.top + a.bottom) >> 1) * W + ((a.left + a.right) >> 1);
+      const weight = (a) => (a.size * 2) / a.rim; // thickness of the strokes
 
-      // Letters: in a bubble, the ink inside its outline; elsewhere, strokes that lie in the box.
-      // What runs on beyond the box, or is one long thin line, is art or an outline and stays.
-      const around = inBox(box, 0.06);
-      const strokes = label(isInk, closed ? (i) => near(i) && inside(i) : around, true);
+      // In a bubble, every loose piece of ink is lettering, wherever the AI put its box.
+      // A panel is closed too, but what floats in it is mostly not of the same weight.
+      let strokes = null;
+      let letters = [];
+      let letterSize = 0;
+      let closed = !open && insideArea < boxArea * 12;
+      if (closed) {
+        strokes = label(isInk, own, true);
+        const loose = strokes.areas.filter((a) => inside(a.first) && !others.some((o) => o(centerOf(a))));
+        const total = loose.reduce((sum, a) => sum + a.size, 0);
+        let half = total / 2;
+        const typical = loose.sort((a, b) => weight(a) - weight(b)).find((a) => (half -= a.size) <= 0);
+        const odd = loose.filter((a) => weight(a) > weight(typical) * 2).reduce((sum, a) => sum + a.size, 0);
+        closed = total > 0 && odd < total * 0.1 && loose.some((a) => a.within);
+        letters = loose;
+        const lengths = loose.map((a) => a.length).sort((a, b) => b - a);
+        letterSize = lengths[lengths.length >> 2] || 0;
+      }
+      if (!closed && main.within < boxArea * 0.3) return cover();
+
+      const isLetter = [false];
       const longest = Math.max(box.w, box.h) * k * 0.6;
       const isLine = (a) => a.length > longest && a.size < a.length * a.length * 0.12;
-      const isLetter = [false];
+      let stuckIn = own;
+      let skip = null;
       let inkInBox = 0, erased = 0;
-      for (const a of strokes.areas) {
-        isLetter[a.id] = a.within > a.size * 0.85 && (closed || !isLine(a));
-        inkInBox += a.within;
-        if (isLetter[a.id]) erased += a.within;
+      if (closed) {
+        for (const a of letters) isLetter[a.id] = true;
+        // A letter may touch the outline. Look around the letters, but set the outline itself aside:
+        // the ink right next to what lies outside the bubble, as deep as the line is thick.
+        const reach = letterSize * 1.2;
+        const l = Math.min(...letters.map((a) => a.left)) - reach, r = Math.max(...letters.map((a) => a.right)) + reach;
+        const t = Math.min(...letters.map((a) => a.top)) - reach, d = Math.max(...letters.map((a) => a.bottom)) + reach;
+        stuckIn = (i) => { const X = i % W, Y = (i / W) | 0; return X >= l && X <= r && Y >= t && Y <= d; };
+        let dark = 0, count = 0;
+        for (let i = 0; i < N; i++) if (isLetter[strokes.ids[i]]) { dark += light[i]; count++; }
+        dark /= count;
+        const beyond = label((i) => !inside(i) && (!isInk(i) || Math.abs(light[i] - dark) > 60), own, false);
+        const hole = (letterSize * 0.45) ** 2; // smaller spots are the holes in a letter
+        skip = new Uint8Array(N);
+        let ring = [];
+        for (let i = 0; i < N; i++) if (beyond.ids[i] && beyond.areas[beyond.ids[i] - 1].size > hole) { skip[i] = 1; ring.push(i); }
+        // Thickness of the outline: how many steps until half of its pixels next to the bubble are reached.
+        const rimPixels = new Uint8Array(N);
+        let rimCount = 0;
+        for (let i = W; i < N - W; i++) {
+          if (isInk(i) && !isLetter[strokes.ids[i]] && [i - 1, i + 1, i - W, i + W].some((j) => paper.ids[j] === main.id)) { rimPixels[i] = 1; rimCount++; }
+        }
+        let reached = 0, steps = 0, extra = -1;
+        while (ring.length && extra !== 0 && steps < letterSize) {
+          const next = [];
+          for (const i of ring) {
+            const X = i % W;
+            for (const j of [X ? i - 1 : -1, X < W - 1 ? i + 1 : -1, i - W, i + W]) {
+              if (j < 0 || j >= N || skip[j] || !isInk(j) || isLetter[strokes.ids[j]]) continue;
+              skip[j] = 1;
+              next.push(j);
+              if (rimPixels[j]) reached++;
+            }
+          }
+          ring = next;
+          steps++;
+          if (extra > 0) extra--;
+          else if (reached > rimCount / 2) extra = Math.ceil(steps * 0.4); // lines vary in thickness
+        }
+      } else {
+        // On the art: strokes that lie in the box. What runs on beyond it, or is one long thin line, stays.
+        strokes = label(isInk, inBox(box, 0.06), true);
+        for (const a of strokes.areas) {
+          isLetter[a.id] = a.within > a.size * 0.85 && !isLine(a);
+          inkInBox += a.within;
+          if (isLetter[a.id]) erased += a.within;
+        }
       }
-      // Letters that touch a line of the art: cut out the part in the box that is folded up
-      // like a letter (much more stroke than its length) and keep plain lines passing through.
-      if (!closed) {
-        const stuck = label((i) => strokes.ids[i] && !isLetter[strokes.ids[i]] && own(i), own, true);
-        const cut = stuck.areas.map((a) => a.rim / 2 > a.length * 1.7 && a.length > Math.min(box.w, box.h) * k * 0.2 && !isLine(a));
-        const cutId = isLetter.push(true) - 1;
+
+      // Letters that touch a line: cut out the part that is folded up like a letter
+      // (much more stroke than its length) and keep plain lines passing through.
+      {
+        const stuck = label((i) => strokes.ids[i] && !isLetter[strokes.ids[i]] && !skip?.[i] && stuckIn(i), own, true);
+        const least = closed ? letterSize * 0.4 : Math.min(box.w, box.h) * k * 0.2;
+        const onPaper = new Uint32Array(stuck.areas.length + 1); // in a bubble: only what touches its inside
+        for (let i = 0; i < N; i++) {
+          if (closed && stuck.ids[i] && [i - 1, i + 1, i - W, i + W].some((j) => paper.ids[j] === main.id)) onPaper[stuck.ids[i]]++;
+        }
+        const cut = stuck.areas.map((a) => a.rim / 2 > a.length * 1.7 && a.length > least && !isLine(a)
+          && (!closed || (onPaper[a.id] > a.rim * 0.25 && weight(a) < a.length * 0.3 && a.length < letterSize * 4)));
+        const cutId = strokes.areas.length + 1; // a number no stroke has
+        isLetter[cutId] = true;
         for (let i = 0; i < N; i++) if (stuck.ids[i] && cut[stuck.ids[i] - 1]) { strokes.ids[i] = cutId; erased++; }
       }
-      if (erased < inkInBox * 0.25) return cover();
+      if (!closed && erased < inkInBox * 0.25) return cover();
 
       const wipe = new Uint8Array(N);
       for (let i = 0; i < N; i++) {
         if (!isLetter[strokes.ids[i]]) continue;
         const X = i % W, Y = (i / W) | 0;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { // soft edges of the strokes
+        const soft = closed ? 5 : 2; // soft edges of the strokes and the JPEG noise around them
+        for (let dy = -soft; dy <= soft; dy++) for (let dx = -soft; dx <= soft; dx++) {
           if (X + dx < 0 || X + dx >= W || Y + dy < 0 || Y + dy >= H) continue;
           const j = i + dy * W + dx;
           if (!strokes.ids[j] || isLetter[strokes.ids[j]]) wipe[j] = 1;
@@ -4215,7 +4279,6 @@
       ctx.drawImage(small, x0, y0, x1 - x0, y1 - y0);
       releaseCanvas(small);
 
-      const others = allBoxes.filter((b) => b !== box).map((b) => inBox(b, 0));
       const shared = closed && allBoxes.some((b) => {
         const X = Math.round((b.x + b.w / 2 - x0) * k), Y = Math.round((b.y + b.h / 2 - y0) * k);
         return b !== box && X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
