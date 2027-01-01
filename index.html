@@ -1140,7 +1140,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2027-01-01b';
+    const APP_VERSION = '2027-01-01c';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
@@ -4011,6 +4011,7 @@
           const [ymin, xmin, ymax, xmax] = b.box_2d;
           return {
             text: b.translated.trim(),
+            original: b.original || '',
             shape: b.shape,
             x: (xmin / 1000) * w,
             y: (ymin / 1000) * h,
@@ -4020,8 +4021,16 @@
         });
 
       // Erase everything first: a new line must not be taken for old lettering.
-      for (const job of jobs) job.place = eraseLettering(canvas, ctx, job, jobs);
-      for (const job of jobs) drawFittedKoreanText(ctx, job.text, job.place, scaleFactor);
+      // Bubbles go first. Their outline shows where the text is; the rest is matched to what is left.
+      for (const job of jobs) job.place = eraseLettering(canvas, ctx, job, jobs, true);
+      const rest = jobs.filter((job) => !job.place);
+      matchLettering(canvas, rest);
+      for (const job of rest) job.place = eraseLettering(canvas, ctx, job, jobs);
+      for (const { text, place } of jobs) {
+        const parts = place.areas && splitText(text, place.areas.map((a) => a.share));
+        if (parts) parts.forEach((part, i) => drawFittedKoreanText(ctx, part, { ...place, rects: place.areas[i].rects }, scaleFactor));
+        else drawFittedKoreanText(ctx, text, place, scaleFactor);
+      }
 
       // JPEG: a page as PNG takes several times the memory, and iPhone kills the app when it runs out.
       const drawn = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
@@ -4034,13 +4043,212 @@
       page.drawnOk = true;
     }
 
+    // The AI reads the text well but places it loosely (off by several letters at times). So find the
+    // columns or rows of letters on the page and give each text the ones that hold about as many
+    // letters as it has, close to where the AI saw it. Sets x, y, w, h and the letter size on the job.
+    function matchLettering(canvas, jobs) {
+      const k = Math.min(1, 1400 / Math.max(canvas.width, canvas.height));
+      const W = Math.round(canvas.width * k), H = Math.round(canvas.height * k);
+      const small = document.createElement('canvas');
+      small.width = W;
+      small.height = H;
+      const sctx = small.getContext('2d', { willReadFrequently: true });
+      sctx.drawImage(canvas, 0, 0, W, H);
+      const px = sctx.getImageData(0, 0, W, H).data;
+      releaseCanvas(small);
+
+      // Every separate piece of dark ink, as a box.
+      const seen = new Uint8Array(W * H);
+      for (let i = 0; i < seen.length; i++) seen[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.59 + px[i * 4 + 2] * 0.11 < 128 ? 0 : 1;
+      const pieces = [];
+      const stack = [];
+      for (let s = 0; s < seen.length; s++) {
+        if (seen[s]) continue;
+        let l = W, r = 0, t = H, b = 0, ink = 0;
+        seen[s] = 1;
+        stack.push(s);
+        while (stack.length) {
+          const i = stack.pop();
+          const X = i % W, Y = (i / W) | 0;
+          ink++;
+          if (X < l) l = X;
+          if (X > r) r = X;
+          if (Y < t) t = Y;
+          if (Y > b) b = Y;
+          for (let y = Math.max(0, Y - 1); y <= Math.min(H - 1, Y + 1); y++) {
+            for (let x = Math.max(0, X - 1); x <= Math.min(W - 1, X + 1); x++) {
+              const j = y * W + x;
+              if (!seen[j]) { seen[j] = 1; stack.push(j); }
+            }
+          }
+        }
+        if (ink > 1 && r - l < 200 && b - t < 200) pieces.push({ l, r: r + 1, t, b: b + 1, ink });
+      }
+
+      const join = (list) => ({
+        l: Math.min(...list.map((a) => a.l)), r: Math.max(...list.map((a) => a.r)),
+        t: Math.min(...list.map((a) => a.t)), b: Math.max(...list.map((a) => a.b))
+      });
+      const flip = (a) => ({ ...a, l: a.t, r: a.b, t: a.l, b: a.r });
+
+      const options = [];
+      jobs.forEach((job, n) => {
+        const text = job.original.replace(/\s/g, '').replace(/[.・]{2,}/g, (dots) => '…'.repeat(Math.ceil(dots.length / 3)));
+        const count = [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 || '、。，！？'.includes(ch) ? 0.6 : 1), 0);
+        if (!count) return;
+        const box = { l: job.x * k, r: (job.x + job.w) * k, t: job.y * k, b: (job.y + job.h) * k };
+        const guess = Math.sqrt(((box.r - box.l) * (box.b - box.t)) / (count * 1.5)); // size of a letter
+
+        for (const across of [false, true]) { // columns, then rows (the same with x and y swapped)
+          const at = across ? flip(box) : box;
+          const odd = at.r - at.l > (at.b - at.t) * 1.2 && count > 1.5 ? 0.8 : 0; // the AI saw it lying the other way
+          for (const size of [guess * 0.5, guess * 0.65, guess * 0.8, guess, guess * 1.25]) {
+            const reach = Math.max(H * 0.05, size * 3);
+            const near = pieces.map(across ? flip : (a) => a).filter((a) => a.r - a.l < size * 1.7 && a.b - a.t < size * 1.9
+              && Math.max(a.r - a.l, a.b - a.t) > size * 0.12
+              && a.r > at.l - reach && a.l < at.r + reach && a.b > at.t - reach && a.t < at.b + reach);
+            if (near.length > 700) continue;
+
+            // Letters one below the other make a column.
+            near.sort((a, b) => a.t - b.t);
+            const root = near.map((_, i) => i);
+            const find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+            for (let i = 0; i < near.length; i++) {
+              for (let j = i + 1; j < near.length && near[j].t < near[i].b + size * 0.85; j++) {
+                const a = near[i], b = near[j];
+                const over = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+                const wide = Math.max(a.r, b.r) - Math.min(a.l, b.l);
+                const beside = b.t < a.b && over > -size * 0.15;
+                if (wide < size * 1.35 && (beside || over > Math.min(a.r - a.l, b.r - b.l) * 0.5)) root[find(i)] = find(j);
+              }
+            }
+            const groups = {};
+            near.forEach((a, i) => (groups[find(i)] ||= []).push(a));
+            const columns = Object.values(groups).map((list) => ({
+              ...join(list),
+              ink: list.reduce((sum, a) => sum + a.ink, 0),
+              big: list.map((a) => Math.max(a.r - a.l, a.b - a.t)).sort((a, b) => b - a)[list.length >> 3] // a typical whole letter
+            }))
+              .filter((c) => {
+                const fill = c.ink / ((c.r - c.l) * (c.b - c.t));
+                return c.r - c.l > size * 0.45 && c.r - c.l < size * 1.6 && c.b - c.t > size * 0.6 && fill > 0.11 && fill < 0.6;
+              });
+            if (columns.length > 30) continue;
+
+            // Neighboring columns that start or run side by side make up one text.
+            const touches = (a, b) => {
+              const gapX = Math.max(a.l, b.l) - Math.min(a.r, b.r), gapY = Math.max(a.t, b.t) - Math.min(a.b, b.b);
+              return (gapX < size * 1.5 && -gapY > Math.min(a.b - a.t, b.b - b.t) * 0.3) || (gapY < size * 1.8 && -gapX > size * 0.4);
+            };
+            const tried = new Set();
+            let sets = columns.map((_, i) => [i]);
+            for (let depth = 0; depth < 8 && sets.length; depth++) {
+              const bigger = [];
+              for (const set of sets) {
+                const key = set.join();
+                if (tried.has(key) || tried.size > 1500) continue;
+                tried.add(key);
+                const list = set.map((i) => columns[i]);
+                const letter = Math.max(...list.map((c) => c.r - c.l)) * 1.05;
+                if (letter > size * 1.35) continue;
+                const letters = list.reduce((sum, c) => sum + Math.max(1, (c.b - c.t) / letter), 0);
+                if (letters < count * 1.5) {
+                  columns.forEach((c, i) => {
+                    if (!set.includes(i) && list.some((a) => touches(a, c))) bigger.push([...set, i].sort((a, b) => a - b));
+                  });
+                }
+                const all = join(list);
+                const away = Math.hypot(all.l + all.r - at.l - at.r, all.t + all.b - at.t - at.b) / 2;
+                const misfit = Math.abs(Math.log(letters / count));
+                if (misfit > 0.3 || letter < size * 0.75) continue;
+                const cost = odd + Math.max(0, Math.abs(Math.log(letter / guess)) - 0.3) * 2.5 + Math.max(0, misfit - 0.08) * 3 + away / (H * 0.065)
+                  + Math.max(0, Math.abs(Math.log((Math.max(...list.map((c) => c.big)) * 1.1) / letter)) - 0.15) * 1.2 // two columns taken for one
+                  + Math.abs(Math.log((all.r - all.l) / (at.r - at.l))) * 0.25 + Math.abs(Math.log((all.b - all.t) / (at.b - at.t))) * 0.25;
+                if (cost < Math.min(2.4, 1.3 + count * 0.35)) options.push({ n, cost, size: letter, spare: (letters, others) => { // columns beside these that no text has claimed
+                  const extra = [];
+                  let sum = letters;
+                  for (let more = true; more;) {
+                    more = false;
+                    for (const c of columns) {
+                      const wide = (c.r - c.l) * 1.05, long = (c.b - c.t) / letter;
+                      const placed = across ? flip(c) : c;
+                      if (list.includes(c) || extra.includes(c) || wide < letter * 0.65 || wide > letter * 1.5 || long < 1.5) continue;
+                      if (sum + long > count * 1.35 || others(placed) || ![...list, ...extra].some((a) => Math.max(a.l, c.l) - Math.min(a.r, c.r) < letter * 2.2
+                        && Math.min(a.b, c.b) - Math.max(a.t, c.t) > Math.min(a.b - a.t, c.b - c.t) * 0.3)) continue;
+                      extra.push(c);
+                      sum += long;
+                      more = true;
+                    }
+                  }
+                  return across ? extra.map(flip) : extra;
+                }, letters, box: across ? flip(all) : all, parts: across ? list.map(flip) : list });
+              }
+              sets = bigger;
+            }
+          }
+        }
+      });
+
+      // The best combination for the whole page, in which no letters are used twice.
+      const clash = (a, b) => a.parts.some((p) => b.parts.some((q) => Math.min(p.r, q.r) - Math.max(p.l, q.l) > 2 && Math.min(p.b, q.b) - Math.max(p.t, q.t) > 2));
+      let plans = [{ cost: 0, picks: [] }];
+      jobs.forEach((_, n) => {
+        const same = new Set();
+        const mine = options.filter((o) => o.n === n).sort((a, b) => a.cost - b.cost).filter((o) => {
+          const key = o.parts.map((a) => Math.round(a.l / 3) + ',' + Math.round(a.t / 3)).sort().join(';');
+          return !same.has(key) && same.add(key);
+        }).slice(0, 25);
+        const next = plans.map((plan) => ({ ...plan, cost: plan.cost + 2.5 })); // this text stays where the AI saw it
+        for (const plan of plans) {
+          for (const o of mine) if (!plan.picks.some((q) => clash(o, q))) next.push({ cost: plan.cost + o.cost, picks: [...plan.picks, o] });
+        }
+        plans = next.sort((a, b) => a.cost - b.cost).slice(0, 120);
+      });
+      const found = plans[0].picks;
+      for (const o of found) {
+        const taken = found.flatMap((q) => q.parts);
+        o.parts = [...o.parts, ...o.spare(o.letters, (c) => clash({ parts: [c] }, { parts: taken }))];
+      }
+      const used = found.flatMap((o) => o.parts);
+
+      const meet = (a, b, pad) => a.l < b.r + pad && a.r > b.l - pad && a.t < b.b + pad && a.b > b.t - pad;
+      for (const o of found) {
+        // Bits that belong to the same lines: dots, question marks, parts of a letter that stand apart.
+        const mine = new Set(o.parts);
+        const down = o.parts.reduce((sum, a) => sum + (a.b - a.t) - (a.r - a.l), 0) > 0;
+        const bits = [];
+        for (let added = true; added && bits.length < 40;) {
+          added = false;
+          for (const a of pieces) {
+            if (bits.includes(a) || Math.max(a.r - a.l, a.b - a.t) > o.size * 1.7 || a.ink < (o.size * 0.08) ** 2) continue;
+            if (used.some((u) => (mine.has(u) ? a.l >= u.l && a.r <= u.r && a.t >= u.t && a.b <= u.b : meet(a, u, 1)))) continue;
+            const ok = [...o.parts, ...bits].some((u) => {
+              if (meet(a, u, o.size * 0.12)) return true;
+              const cx = (a.l + a.r) / 2, cy = (a.t + a.b) / 2; // further along the line
+              return down ? cx > u.l && cx < u.r && a.t - u.b < o.size * 1.5 && u.t - a.b < o.size * 1.5
+                : cy > u.t && cy < u.b && a.l - u.r < o.size * 1.5 && u.l - a.r < o.size * 1.5;
+            });
+            if (ok) { bits.push(a); added = true; }
+          }
+        }
+        if (bits.length < 25) o.parts = [...o.parts, ...bits]; // more than that is a dotted gray tone
+        o.box = join(o.parts);
+        const job = jobs[o.n];
+        job.seen = { x: job.x, y: job.y, w: job.w, h: job.h }; // as the AI gave it
+        Object.assign(job, {
+          x: o.box.l / k, y: o.box.t / k, w: (o.box.r - o.box.l) / k, h: (o.box.b - o.box.t) / k, size: o.size / k,
+          parts: o.parts.map((a) => ({ x: a.l / k, y: a.t / k, w: (a.r - a.l) / k, h: (a.b - a.t) / k }))
+        });
+      }
+    }
+
     // Removes only the strokes of the original letters, so the bubble outline and the art stay.
     // Returns where the translation goes: { rects, ink, halo }.
-    function eraseLettering(canvas, ctx, box, allBoxes) {
+    function eraseLettering(canvas, ctx, box, allBoxes, bubblesOnly = false) {
       const boxRect = { cx: box.x + box.w / 2, cy: box.y + box.h / 2, w: box.w * 0.94, h: box.h * 0.94 };
 
       // Work on a small copy of the area around the letters.
-      const margin = Math.max(box.w, box.h);
+      const margin = Math.max(box.w, box.h, box.seen?.w || 0, box.seen?.h || 0);
       const x0 = Math.max(0, Math.floor(box.x - margin));
       const y0 = Math.max(0, Math.floor(box.y - margin));
       const x1 = Math.min(canvas.width, Math.ceil(box.x + box.w + margin));
@@ -4065,6 +4273,14 @@
         return (i) => { const X = i % W, Y = (i / W) | 0; return X >= l && X <= r && Y >= t && Y <= d; };
       };
       const own = inBox(box, 0);
+      // Outside bubbles: only the matched lines themselves, not what lies between them.
+      const lines = (box.parts || [box]).map((b) => {
+        const pad = box.size ? box.size * 0.15 : 0;
+        return inBox({ x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, 0);
+      });
+      const onLine = (i) => lines.some((l) => l(i));
+      // Where the AI's box was about right, loose letters in it go as well (never parts of the art).
+      const seen = box.seen && Math.hypot(box.seen.x + box.seen.w / 2 - boxRect.cx, box.seen.y + box.seen.h / 2 - boxRect.cy) < Math.max(box.size * 1.5, Math.max(box.seen.w, box.seen.h) * 0.25) ? inBox(box.seen, 0) : null;
 
       // Background = the most common brightness behind the letters.
       const bins = new Uint32Array(32);
@@ -4108,11 +4324,43 @@
         return { ids, areas: areas.slice(1) };
       };
 
-      const paper = label((i) => !isInk(i), own, false);
-      const main = paper.areas.reduce((a, b) => (b.within > (a?.within || 0) ? b : a), null);
+      // A hand-drawn outline often has a tiny gap. Look again with thicker lines: when
+      // that gives a closed and much smaller area, the background had leaked out.
+      let paper, main, leaked;
+      for (const thicker of [0, 2, 4]) {
+        if (thicker && !leaked && (main.right - main.left) * (main.bottom - main.top) < boxArea * 2.2) break; // a plain closed bubble
+        const wall = new Uint8Array(N);
+        for (let i = 0; i < N; i++) {
+          if (!isInk(i)) continue;
+          const X = i % W, Y = (i / W) | 0;
+          for (let y = Math.max(0, Y - thicker); y <= Math.min(H - 1, Y + thicker); y++) {
+            for (let x = Math.max(0, X - thicker); x <= Math.min(W - 1, X + thicker); x++) wall[y * W + x] = 1;
+          }
+        }
+        const areas = label((i) => !wall[i], own, false);
+        const largest = areas.areas.reduce((a, b) => (b.within > (a?.within || 0) ? b : a), null);
+        const leaks = largest && ((largest.left === 0 && x0) || (largest.top === 0 && y0)
+          || (largest.right === W - 1 && x1 < canvas.width) || (largest.bottom === H - 1 && y1 < canvas.height));
+        if (thicker && (leaks || !largest || largest.within < main.within * 0.5 || (!leaked && largest.size > main.size * 0.6))) continue;
+        paper = areas;
+        main = largest;
+        leaked = leaks;
+        for (let n = 0; n < thicker; n++) { // give back what the thicker lines took
+          const grow = [];
+          for (let i = 0; i < N; i++) {
+            if (paper.ids[i] || isInk(i)) continue;
+            const X = i % W;
+            const next = [X ? i - 1 : i, X < W - 1 ? i + 1 : i, i - W, i + W].find((j) => paper.ids[j]);
+            if (next !== undefined) grow.push([i, paper.ids[next]]);
+          }
+          for (const [i, id] of grow) paper.ids[i] = id;
+        }
+        if (!main) break;
+      }
 
       // Lettering on busy art cannot be told apart from it: cover it like before.
       const cover = () => {
+        if (bubblesOnly) { releaseCanvas(small); return null; }
         ctx.fillStyle = halo;
         ctx.beginPath();
         if (box.shape === 'rect') ctx.roundRect(box.x, box.y, box.w, box.h, 6);
@@ -4146,7 +4394,7 @@
       let strokes = null;
       let letters = [];
       let letterSize = 0;
-      let closed = !open && insideArea < boxArea * 12;
+      let closed = !open && insideArea < Math.max(boxArea, box.seen ? box.seen.w * box.seen.h * k * k : 0) * 12;
       if (closed) {
         strokes = label(isInk, own, true);
         const loose = strokes.areas.filter((a) => inside(a.first) && !others.some((o) => o(centerOf(a))));
@@ -4159,12 +4407,17 @@
         const lengths = loose.map((a) => a.length).sort((a, b) => b - a);
         letterSize = lengths[lengths.length >> 2] || 0;
       }
+      const shared = closed && allBoxes.some((b) => {
+        const X = Math.round((b.x + b.w / 2 - x0) * k), Y = Math.round((b.y + b.h / 2 - y0) * k);
+        return b !== box && X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
+      });
+      if (bubblesOnly && (!closed || shared)) { releaseCanvas(small); return null; }
       if (!closed && main.within < boxArea * 0.3) return cover();
 
       const isLetter = [false];
       const longest = Math.max(box.w, box.h) * k * 0.6;
       const isLine = (a) => a.length > longest && a.size < a.length * a.length * 0.12;
-      let stuckIn = own;
+      let stuckIn = onLine;
       let skip = null;
       let inkInBox = 0, erased = 0;
       if (closed) {
@@ -4208,9 +4461,9 @@
         }
       } else {
         // On the art: strokes that lie in the box. What runs on beyond it, or is one long thin line, stays.
-        strokes = label(isInk, inBox(box, 0.06), true);
+        strokes = label(isInk, box.parts ? (i) => onLine(i) || seen?.(i) : inBox(box, 0.06), true);
         for (const a of strokes.areas) {
-          isLetter[a.id] = a.within > a.size * 0.85 && !isLine(a);
+          isLetter[a.id] = a.within > a.size * 0.85 && !isLine(a) && a.size > ((box.size || 0) * k * 0.08) ** 2;
           inkInBox += a.within;
           if (isLetter[a.id]) erased += a.within;
         }
@@ -4279,48 +4532,95 @@
       ctx.drawImage(small, x0, y0, x1 - x0, y1 - y0);
       releaseCanvas(small);
 
-      const shared = closed && allBoxes.some((b) => {
-        const X = Math.round((b.x + b.w / 2 - x0) * k), Y = Math.round((b.y + b.h / 2 - y0) * k);
-        return b !== box && X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
-      });
       if (!closed || shared) {
-        // One column of Japanese is too narrow for Korean: use some room beside it.
+        // One column of Japanese is too narrow for Korean: use some room beside it, up to the next text.
         const rects = [boxRect];
-        const wide = { ...boxRect, w: Math.min(box.w * 2, box.h * 0.9) };
-        const l = wide.cx - wide.w / 2, r = wide.cx + wide.w / 2;
-        if (!shared && wide.w > boxRect.w && l > 0 && r < canvas.width
-          && !allBoxes.some((b) => b !== box && b.x < r && b.x + b.w > l && b.y < box.y + box.h && b.y + b.h > box.y)) rects.push(wide);
-        return { rects, ink, halo };
+        let from = box.w * 0.1, to = canvas.width - box.w * 0.1;
+        for (const b of allBoxes) {
+          if (b === box || b.y > box.y + box.h || b.y + b.h < box.y) continue;
+          if (b.x + b.w / 2 < boxRect.cx) from = Math.max(from, b.x + b.w + 4);
+          else to = Math.min(to, b.x - 4);
+        }
+        const barrier = (x) => { // is most of this column ink, over the height of the text?
+          const X = Math.round((x - x0) * k);
+          if (X < 0 || X >= W) return false;
+          let n = 0, all = 0;
+          for (let Y = Math.max(0, Math.round((box.y - y0) * k)); Y < Math.min(H, (box.y + box.h - y0) * k); Y++) { all++; if (light[Y * W + X] < 110) n++; }
+          return n > all * 0.7;
+        };
+        for (let x = box.x - 2; x > from; x -= 1 / k) if (barrier(x)) { from = x + 6; break; }
+        for (let x = box.x + box.w + 2; x < to; x += 1 / k) if (barrier(x)) { to = x - 6; break; }
+        for (const wider of box.size ? [1.25, 1.6, 2, 2.6, 3.4] : box.h > box.w * 2.2 ? [2] : []) {
+          const rw = Math.min(box.w * wider, to - from);
+          if (rw <= boxRect.w) continue;
+          rects.push({ ...boxRect, w: rw, cx: Math.min(Math.max(boxRect.cx, from + rw / 2), to - rw / 2) });
+        }
+        return { rects, ink, halo, size: box.size };
       }
 
       // The widest boxes of several proportions that fit in the bubble, around its center.
       let sx = 0, sy = 0;
       for (let i = 0; i < N; i++) if (inside(i)) { sx += i % W; sy += (i / W) | 0; }
-      const mx = sx / insideArea, my = sy / insideArea;
       const free = (X, Y) => {
         X = Math.round(X); Y = Math.round(Y);
-        return X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X) && !others.some((o) => o(Y * W + X));
+        return X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
       };
-      const fits = (rw, rh) => {
+      const fits = (mx, my, rw, rh) => {
         for (let t = -1; t <= 1; t += 0.125) {
           if (!free(mx + t * rw / 2, my - rh / 2) || !free(mx + t * rw / 2, my + rh / 2)
             || !free(mx - rw / 2, my + t * rh / 2) || !free(mx + rw / 2, my + t * rh / 2)) return false;
         }
         return true;
       };
-      const rects = [];
-      for (const ratio of [0.35, 0.5, 0.7, 1, 1.4, 2, 3, 4.5]) { // width / height
-        let rh = 8;
-        while (fits(rh * ratio, rh)) rh += 2;
-        rh -= 2;
-        if (rh > 8) rects.push({ cx: x0 + mx / k, cy: y0 + my / k, w: (rh * ratio * 0.92) / k, h: (rh * 0.92) / k });
+      const roomAt = (mx, my) => {
+        const rects = [];
+        for (const ratio of [0.35, 0.5, 0.7, 1, 1.4, 2, 3, 4.5]) { // width / height
+          let rh = 8;
+          while (fits(mx, my, rh * ratio, rh)) rh += 2;
+          rh -= 2;
+          if (rh > 8) rects.push({ cx: x0 + mx / k, cy: y0 + my / k, w: (rh * ratio * 0.92) / k, h: (rh * 0.92) / k });
+        }
+        return rects;
+      };
+      // Joined bubbles hold separate blocks of letters. Find the blocks.
+      let blocks = [];
+      for (const a of letters) {
+        const near = blocks.filter((c) => a.left < c.right + letterSize && a.right > c.left - letterSize && a.top < c.bottom + letterSize && a.bottom > c.top - letterSize);
+        blocks = blocks.filter((c) => !near.includes(c));
+        blocks.push([a, ...near].reduce((m, c) => ({
+          left: Math.min(m.left, c.left), right: Math.max(m.right, c.right), top: Math.min(m.top, c.top), bottom: Math.max(m.bottom, c.bottom), size: m.size + c.size
+        })));
       }
-      return { rects: rects.length ? rects : [boxRect], ink, halo };
+      const all = blocks.reduce((sum, c) => sum + c.size, 0);
+      blocks = blocks.filter((c) => c.size > all * 0.15)
+        .sort((c, d) => (Math.min(c.bottom, d.bottom) - Math.max(c.top, d.top) > 0.4 * Math.min(c.bottom - c.top, d.bottom - d.top) ? d.left - c.left : c.top - d.top)); // reading order
+      const areas = blocks.map((c) => ({ share: c.size / all, rects: roomAt((c.left + c.right) / 2, (c.top + c.bottom) / 2) }));
+      const rects = [...roomAt(sx / insideArea, sy / insideArea), ...areas.flatMap((c) => c.rects)];
+      return { rects: rects.length ? rects : [boxRect], areas: areas.length > 1 && areas.every((c) => c.rects.length) ? areas : null, ink, halo };
+    }
+
+    // Divides a text over joined bubbles, at line or sentence ends, close to the given shares. Null if it cannot.
+    function splitText(text, shares) {
+      const pieces = text.split(/\n+|(?<=[.!?…~\u2661,])\s+/).filter(Boolean);
+      if (pieces.length < shares.length) return null;
+      const parts = [];
+      let goal = 0, from = 0;
+      shares.forEach((share, n) => {
+        goal += share * text.length;
+        let to = from + 1;
+        const length = (end) => pieces.slice(0, end).join(' ').length;
+        const gap = (end) => Math.abs(length(end) - goal) + (/,$/.test(pieces[end - 1]) ? text.length * 0.15 : 0); // better not at a comma
+        for (let end = to; end <= pieces.length - (shares.length - n - 1); end++) if (gap(end) < gap(to)) to = end;
+        if (n === shares.length - 1) to = pieces.length;
+        parts.push(pieces.slice(from, to).join(' '));
+        from = to;
+      });
+      return parts;
     }
 
     // Largest size at which the text fits; words are split only when nothing else fits.
-    function fitKoreanText(ctx, text, maxW, maxH, scaleFactor) {
-      const maxFontSize = Math.max(12, Math.min(48, Math.round(Math.min(maxW, maxH) * 0.34 * scaleFactor)));
+    function fitKoreanText(ctx, text, maxW, maxH, scaleFactor, size0) {
+      const maxFontSize = Math.max(12, Math.round((size0 || Math.min(48, Math.min(maxW, maxH) * 0.34)) * scaleFactor));
       const minFontSize = 10;
       const wholeWordSize = Math.max(minFontSize, maxFontSize * 0.6);
       const words = text.split(/\s+/);
@@ -4339,12 +4639,14 @@
 
     const BUBBLE_FONT = '"Noto Sans KR", "Pretendard", sans-serif';
 
-    function drawFittedKoreanText(ctx, text, { rects, ink, halo }, scaleFactor) {
+    function drawFittedKoreanText(ctx, text, { rects, ink, halo, size }, scaleFactor) {
       let best = null;
       for (const r of rects) {
-        const fit = fitKoreanText(ctx, text, r.w, r.h, scaleFactor);
+        const fit = fitKoreanText(ctx, text, r.w, r.h, scaleFactor, size);
         const score = fit.size + (fit.whole ? 100 : 0) - fit.lines.length * 0.5; // same size: fewer lines
         if (!best || score > best.score) best = { ...fit, score, cx: r.cx, cy: r.cy };
+        // Outside bubbles: as large as the original letters, and no wider than that takes.
+        if (size && fit.whole && fit.size >= size * scaleFactor * 0.85) break;
       }
 
       ctx.save();
