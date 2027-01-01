@@ -871,7 +871,7 @@
               <i data-lucide="history" stroke-width="1.75" class="w-5 h-5 text-ink shrink-0" aria-hidden="true"></i>
               <span class="min-w-0 flex-1">
                 <span class="block text-[14px] font-semibold text-ink">업데이트 내역</span>
-                <span id="appVersionText" onclick="onVersionTap()" class="block text-[12px] text-muted"></span>
+                <span id="appVersionText" onclick="onVersionTap(event)" class="block text-[12px] text-muted"></span>
               </span>
               <i data-lucide="chevron-down" stroke-width="1.75" class="w-4 h-4 text-muted shrink-0" aria-hidden="true"></i>
             </summary>
@@ -1170,7 +1170,7 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2027-01-02a';
+    const APP_VERSION = '2027-01-02b';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
@@ -4891,13 +4891,20 @@
     // Admin: 설정 > 업데이트 내역, tap the version 7 times quickly (again to turn it off). Remembered on this phone.
     // It only hides an extra menu; it protects nothing.
     let versionTaps = [];
+    let versionTimer = null;
     function isAdmin() {
       try { return localStorage.getItem('manga_tr_admin') === '1'; } catch (_) { return false; }
     }
 
-    function onVersionTap() {
+    function onVersionTap(event) {
+      // Opening the list moves this text away from the finger, so it opens only after a single tap.
+      event.preventDefault();
       const now = Date.now();
       versionTaps = [...versionTaps.filter((t) => now - t < 4000), now];
+      clearTimeout(versionTimer);
+      if (now - (versionTaps.at(-2) || 0) > 600) {
+        versionTimer = setTimeout(() => { const card = document.getElementById('changelogCard'); card.open = !card.open; }, 400);
+      }
       if (versionTaps.length < 7) return;
       versionTaps = [];
       const on = !isAdmin();
@@ -4911,53 +4918,33 @@
       else saveAllTranslated();
     }
 
-    let preparedSave = null; // { blobs, files }: kept when the share sheet did not open, so the next tap is instant
-
-    // Every page as a file in memory. Pictures of a reopened comic live in the phone's database, and the
-    // share sheet fails without a word when iOS has closed the connection to it.
-    async function prepareSaveAll(pages) {
-      const now = Date.now();
-      const files = [];
-      for (const [i, p] of pages.entries()) {
-        const taken = now - (pages.length - 1 - i) * 1000; // one second apart, last page = now
-        files.push(new File(
-          [await withTakenDate(p.translatedBlob, new Date(taken)).arrayBuffer()],
-          `${String(i + 1).padStart(String(pages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.${pictureExt(p.translatedBlob)}`,
-          { type: p.translatedBlob.type, lastModified: taken }
-        ));
-      }
-      return files;
-    }
-
     async function saveAllTranslated() {
       const pages = state.pages.filter((p) => p.translatedBlob);
       if (pages.length === 0) return;
-      const started = Date.now();
-      const same = preparedSave?.blobs.length === pages.length && preparedSave.blobs.every((b, i) => b === pages[i].translatedBlob);
-      let files;
-      try {
-        files = same ? preparedSave.files : await prepareSaveAll(pages);
-      } catch (err) {
-        logEvent('error', 'save_read_failed', { name: err?.name, message: String(err?.message || err).slice(0, 200) });
-        showToast('그림을 읽지 못했습니다. 앱을 완전히 닫았다가 다시 여세요.', 'error');
-        return;
-      }
-      preparedSave = null;
+      logEvent('info', 'save_all_start', { count: pages.length, kb: Math.round(pages.reduce((sum, p) => sum + p.translatedBlob.size, 0) / 1024) });
+
+      // Do not read the pictures here: dozens of them in memory at once make iOS restart the app.
+      const now = Date.now();
+      const files = pages.map((p, i) => {
+        const taken = now - (pages.length - 1 - i) * 1000; // one second apart, last page = now
+        return new File(
+          [withTakenDate(p.translatedBlob, new Date(taken))],
+          `${String(i + 1).padStart(String(pages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.${pictureExt(p.translatedBlob)}`,
+          { type: p.translatedBlob.type, lastModified: taken }
+        );
+      });
 
       // iPhone: one share sheet with every page ("이미지 N개 저장" puts them in Photos).
       // Only files are passed: with a title iOS may treat it as text and leave out "이미지 저장".
       if (navigator.canShare && navigator.canShare({ files })) {
         const opened = Date.now();
-        logEvent('info', 'save_all_share', { count: files.length, kb: Math.round(files.reduce((sum, f) => sum + f.size, 0) / 1024), prepareMs: opened - started });
         try {
           await navigator.share({ files });
           logEvent('info', 'save_all_shared', { ms: Date.now() - opened });
         } catch (err) {
           const cancelled = err?.name === 'AbortError';
           logEvent(cancelled ? 'info' : 'warn', 'save_all_share_failed', { ms: Date.now() - opened, name: err?.name, message: String(err?.message || err).slice(0, 200) });
-          if (cancelled) return;
-          preparedSave = { blobs: pages.map((p) => p.translatedBlob), files };
-          showToast('저장 창을 열지 못했습니다. 한 번 더 누르세요.', 'error');
+          if (!cancelled) showToast('저장 창을 열지 못했습니다. 한 번 더 누르세요.', 'error');
         }
         return;
       }
@@ -5003,9 +4990,7 @@
           blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92));
           releaseCanvas(canvas);
         }
-        const bytes = await blob.arrayBuffer();
-        blob = new Blob([bytes]);
-        const { w, h } = jpegSize(new Uint8Array(bytes));
+        const { w, h } = jpegSize(new Uint8Array(await blob.slice(0, 200000).arrayBuffer())); // only the header, to save memory
         const W = 595;
         const H = Math.round((W * h) / w);
         const n = 3 + i * 3;
@@ -5023,6 +5008,7 @@
 
     async function savePdf() {
       const blobs = state.pages.map((p) => p.translatedBlob).filter(Boolean);
+      logEvent('info', 'pdf_start', { count: blobs.length });
       let pdf;
       try {
         pdf = await buildPdf(blobs);
