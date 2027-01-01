@@ -1140,11 +1140,14 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2026-12-24d';
+    const APP_VERSION = '2027-01-01a';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
     const CHANGELOG = [
+      { date: '2027-01-01', items: [
+        '번역문이 말풍선 테두리와 배경 그림을 덜 가립니다.',
+      ] },
       { date: '2026-12-24', items: [
         '창을 아래로 끌어내려 닫을 수 있습니다.',
         '설정에서 화면 모드를 선택할 수 있습니다.',
@@ -4002,34 +4005,23 @@
       const { canvas, ctx, w, h } = await drawToCanvas(page.originalUrl);
       const scaleFactor = state.settings.fontScale || 1.0;
 
-      for (const bubble of page.bubbles) {
-        if (!bubble.enabled || !bubble.translated?.trim()) continue;
-        if (!Array.isArray(bubble.box_2d) || bubble.box_2d.length !== 4) continue;
+      const jobs = page.bubbles
+        .filter((b) => b.enabled && b.translated?.trim() && Array.isArray(b.box_2d) && b.box_2d.length === 4)
+        .map((b) => {
+          const [ymin, xmin, ymax, xmax] = b.box_2d;
+          return {
+            text: b.translated.trim(),
+            shape: b.shape,
+            x: (xmin / 1000) * w,
+            y: (ymin / 1000) * h,
+            w: Math.max(24, ((xmax - xmin) / 1000) * w),
+            h: Math.max(24, ((ymax - ymin) / 1000) * h)
+          };
+        });
 
-        const [ymin, xmin, ymax, xmax] = bubble.box_2d;
-        const x = (xmin / 1000) * w;
-        const y = (ymin / 1000) * h;
-        const bw = Math.max(24, ((xmax - xmin) / 1000) * w);
-        const bh = Math.max(24, ((ymax - ymin) / 1000) * h);
-        const cx = x + bw / 2;
-        const cy = y + bh / 2;
-
-        // 1. Clean white mask over original text
-        ctx.save();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        if (bubble.shape === 'rect') {
-          const pad = Math.min(bw, bh) * 0.04;
-          ctx.roundRect(x - pad, y - pad, bw + pad * 2, bh + pad * 2, 6);
-        } else {
-          ctx.ellipse(cx, cy, bw * 0.54, bh * 0.54, 0, 0, Math.PI * 2);
-        }
-        ctx.fill();
-        ctx.restore();
-
-        // 2. Fit Korean text inside bubble
-        drawFittedKoreanText(ctx, bubble.translated.trim(), cx, cy, bw * 0.88, bh * 0.86, scaleFactor);
-      }
+      // Erase everything first: a new line must not be taken for old lettering.
+      for (const job of jobs) job.place = eraseLettering(canvas, ctx, job, jobs);
+      for (const job of jobs) drawFittedKoreanText(ctx, job.text, job.place, scaleFactor);
 
       // JPEG: a page as PNG takes several times the memory, and iPhone kills the app when it runs out.
       const drawn = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
@@ -4042,42 +4034,270 @@
       page.drawnOk = true;
     }
 
-    function drawFittedKoreanText(ctx, text, cx, cy, maxW, maxH, scaleFactor) {
-      const fontFamily = '"Noto Sans KR", "Pretendard", sans-serif';
-      const maxFontSize = Math.max(12, Math.min(48, Math.round(Math.min(maxW, maxH) * 0.34 * scaleFactor)));
-      const minFontSize = 10;
+    // Removes only the strokes of the original letters, so the bubble outline and the art stay.
+    // Returns where the translation goes: { rects, ink, halo }.
+    function eraseLettering(canvas, ctx, box, allBoxes) {
+      const boxRect = { cx: box.x + box.w / 2, cy: box.y + box.h / 2, w: box.w * 0.94, h: box.h * 0.94 };
 
-      let chosenSize = minFontSize;
-      let chosenLines = [text];
+      // Work on a small copy of the area around the letters.
+      const margin = Math.max(box.w, box.h);
+      const x0 = Math.max(0, Math.floor(box.x - margin));
+      const y0 = Math.max(0, Math.floor(box.y - margin));
+      const x1 = Math.min(canvas.width, Math.ceil(box.x + box.w + margin));
+      const y1 = Math.min(canvas.height, Math.ceil(box.y + box.h + margin));
+      const k = Math.min(1, 700 / Math.max(x1 - x0, y1 - y0));
+      const W = Math.max(1, Math.round((x1 - x0) * k));
+      const H = Math.max(1, Math.round((y1 - y0) * k));
+      const small = document.createElement('canvas');
+      small.width = W;
+      small.height = H;
+      const sctx = small.getContext('2d', { willReadFrequently: true });
+      sctx.drawImage(canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, W, H);
+      const img = sctx.getImageData(0, 0, W, H);
+      const px = img.data;
+      const N = W * H;
+      const light = new Uint8Array(N);
+      for (let i = 0; i < N; i++) light[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
 
-      for (let size = maxFontSize; size >= minFontSize; size -= 1) {
-        ctx.font = `700 ${size}px ${fontFamily}`;
-        const lines = wrapKoreanText(ctx, text, maxW);
-        const lineHeight = size * 1.24;
-        const totalHeight = lines.length * lineHeight;
-        const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+      const inBox = (b, pad) => {
+        const l = (b.x - b.w * pad - x0) * k, r = (b.x + b.w * (1 + pad) - x0) * k;
+        const t = (b.y - b.h * pad - y0) * k, d = (b.y + b.h * (1 + pad) - y0) * k;
+        return (i) => { const X = i % W, Y = (i / W) | 0; return X >= l && X <= r && Y >= t && Y <= d; };
+      };
+      const own = inBox(box, 0);
 
-        if (totalHeight <= maxH && widest <= maxW * 1.02) {
-          chosenSize = size;
-          chosenLines = lines;
+      // Background = the most common brightness behind the letters.
+      const bins = new Uint32Array(32);
+      let boxArea = 0;
+      for (let i = 0; i < N; i++) if (own(i)) { bins[light[i] >> 3]++; boxArea++; }
+      const bg = bins.indexOf(Math.max(...bins)) * 8 + 4;
+      const isPaper = (i) => Math.abs(light[i] - bg) < 40;
+      const ink = bg < 128 ? '#FFFFFF' : '#18181B';
+      const halo = bg < 128 ? '#18181B' : '#FFFFFF';
+
+      // Connected areas of the pixels that pass the test, with their size and how much lies in `inside`.
+      const label = (test, inside, diagonal) => {
+        const ids = new Int32Array(N);
+        const areas = [null];
+        const queue = new Int32Array(N);
+        for (let s = 0; s < N; s++) {
+          if (ids[s] || !test(s)) continue;
+          const id = areas.length;
+          let head = 0, tail = 0, within = 0;
+          let left = W, right = 0, top = H, bottom = 0, rim = 0;
+          queue[tail++] = s;
+          ids[s] = id;
+          while (head < tail) {
+            const i = queue[head++];
+            if (inside(i)) within++;
+            const X = i % W, Y = (i / W) | 0;
+            if (X < left) left = X;
+            if (X > right) right = X;
+            if (Y < top) top = Y;
+            if (Y > bottom) bottom = Y;
+            if (!X || !test(i - 1) || X === W - 1 || !test(i + 1) || !Y || !test(i - W) || Y === H - 1 || !test(i + W)) rim++;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+              if ((!dx && !dy) || (!diagonal && dx && dy)) continue;
+              if (X + dx < 0 || X + dx >= W || Y + dy < 0 || Y + dy >= H) continue;
+              const j = i + dy * W + dx;
+              if (!ids[j] && test(j)) { ids[j] = id; queue[tail++] = j; }
+            }
+          }
+          areas.push({ id, size: tail, within, rim, length: Math.max(right - left, bottom - top) + 1 });
+        }
+        return { ids, areas: areas.slice(1) };
+      };
+
+      const paper = label(isPaper, own, false);
+      const main = paper.areas.reduce((a, b) => (b.within > (a?.within || 0) ? b : a), null);
+
+      // Lettering on busy art cannot be told apart from it: cover it like before.
+      const cover = () => {
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        if (box.shape === 'rect') ctx.roundRect(box.x, box.y, box.w, box.h, 6);
+        else ctx.ellipse(boxRect.cx, boxRect.cy, box.w * 0.54, box.h * 0.54, 0, 0, Math.PI * 2);
+        ctx.fill();
+        releaseCanvas(small);
+        return { rects: [{ ...boxRect, w: box.w * 0.88, h: box.h * 0.86 }], ink, halo };
+      };
+      if (!main || main.within < boxArea * 0.3) return cover();
+
+      // Is that background a closed bubble? Inside = all that cannot be reached from the edge without crossing it.
+      const outside = label((i) => paper.ids[i] !== main.id, () => false, true);
+      const edgeIds = new Set();
+      let open = false;
+      for (let i = 0; i < N; i++) {
+        const X = i % W, Y = (i / W) | 0;
+        if (X && Y && X < W - 1 && Y < H - 1) continue;
+        edgeIds.add(outside.ids[i]);
+        const pageEdge = (!X && !x0) || (!Y && !y0) || (X === W - 1 && x1 === canvas.width) || (Y === H - 1 && y1 === canvas.height);
+        if (paper.ids[i] === main.id && !pageEdge) open = true;
+      }
+      const inside = (i) => paper.ids[i] === main.id || !edgeIds.has(outside.ids[i]);
+      const near = inBox(box, 0.3);
+      const isInk = (i) => Math.abs(light[i] - bg) > 45;
+      let insideArea = 0, boxInside = 0, farInk = 0;
+      for (let i = 0; i < N; i++) {
+        if (!inside(i)) continue;
+        insideArea++;
+        if (own(i)) boxInside++;
+        if (isInk(i) && !near(i)) farInk++;
+      }
+      // A panel is closed too, but it has more in it than these letters.
+      const closed = !open && boxInside > boxArea * 0.5 && insideArea < boxArea * 12 && farInk < insideArea * 0.02;
+
+      // Letters: in a bubble, the ink inside its outline; elsewhere, strokes that lie in the box.
+      // What runs on beyond the box, or is one long thin line, is art or an outline and stays.
+      const around = inBox(box, 0.06);
+      const strokes = label(isInk, closed ? (i) => near(i) && inside(i) : around, true);
+      const longest = Math.max(box.w, box.h) * k * 0.6;
+      const isLine = (a) => a.length > longest && a.size < a.length * a.length * 0.12;
+      const isLetter = [false];
+      let inkInBox = 0, erased = 0;
+      for (const a of strokes.areas) {
+        isLetter[a.id] = a.within > a.size * 0.85 && (closed || !isLine(a));
+        inkInBox += a.within;
+        if (isLetter[a.id]) erased += a.within;
+      }
+      // Letters that touch a line of the art: cut out the part in the box that is folded up
+      // like a letter (much more stroke than its length) and keep plain lines passing through.
+      if (!closed) {
+        const stuck = label((i) => strokes.ids[i] && !isLetter[strokes.ids[i]] && own(i), own, true);
+        const cut = stuck.areas.map((a) => a.rim / 2 > a.length * 1.7 && a.length > Math.min(box.w, box.h) * k * 0.2 && !isLine(a));
+        const cutId = isLetter.push(true) - 1;
+        for (let i = 0; i < N; i++) if (stuck.ids[i] && cut[stuck.ids[i] - 1]) { strokes.ids[i] = cutId; erased++; }
+      }
+      if (erased < inkInBox * 0.25) return cover();
+
+      const wipe = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        if (!isLetter[strokes.ids[i]]) continue;
+        const X = i % W, Y = (i / W) | 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { // soft edges of the strokes
+          if (X + dx < 0 || X + dx >= W || Y + dy < 0 || Y + dy >= H) continue;
+          const j = i + dy * W + dx;
+          if (!strokes.ids[j] || isLetter[strokes.ids[j]]) wipe[j] = 1;
+        }
+      }
+
+      // Fill from the surroundings inwards, so gray tones continue behind the letters.
+      const patch = sctx.createImageData(W, H);
+      const todo = [];
+      for (let i = 0; i < N; i++) if (wipe[i]) todo.push(i);
+      let ring = todo;
+      while (ring.length) {
+        const next = [], done = [];
+        for (const i of ring) {
+          const X = i % W, Y = (i / W) | 0;
+          let r = 0, g = 0, b = 0, n = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (X + dx < 0 || X + dx >= W || Y + dy < 0 || Y + dy >= H) continue;
+            const j = i + dy * W + dx;
+            if (wipe[j] || (strokes.ids[j] && !isLetter[strokes.ids[j]])) continue;
+            r += px[j * 4]; g += px[j * 4 + 1]; b += px[j * 4 + 2]; n++;
+          }
+          if (n) done.push([i, r / n, g / n, b / n]); else next.push(i);
+        }
+        if (!done.length) { // enclosed by art lines: plain background
+          for (const i of next) patch.data.set([bg, bg, bg, 255], i * 4);
           break;
         }
-        chosenSize = size;
-        chosenLines = lines;
+        for (const [i, r, g, b] of done) {
+          px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b;
+          patch.data.set([r, g, b, 255], i * 4);
+          wipe[i] = 0;
+        }
+        ring = next;
+      }
+      sctx.clearRect(0, 0, W, H);
+      sctx.putImageData(patch, 0, 0);
+      ctx.drawImage(small, x0, y0, x1 - x0, y1 - y0);
+      releaseCanvas(small);
+
+      const others = allBoxes.filter((b) => b !== box).map((b) => inBox(b, 0));
+      const shared = closed && allBoxes.some((b) => {
+        const X = Math.round((b.x + b.w / 2 - x0) * k), Y = Math.round((b.y + b.h / 2 - y0) * k);
+        return b !== box && X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
+      });
+      if (!closed || shared) {
+        // One column of Japanese is too narrow for Korean: use some room beside it.
+        const rects = [boxRect];
+        const wide = { ...boxRect, w: Math.min(box.w * 2, box.h * 0.9) };
+        const l = wide.cx - wide.w / 2, r = wide.cx + wide.w / 2;
+        if (!shared && wide.w > boxRect.w && l > 0 && r < canvas.width
+          && !allBoxes.some((b) => b !== box && b.x < r && b.x + b.w > l && b.y < box.y + box.h && b.y + b.h > box.y)) rects.push(wide);
+        return { rects, ink, halo };
+      }
+
+      // The widest boxes of several proportions that fit in the bubble, around its center.
+      let sx = 0, sy = 0;
+      for (let i = 0; i < N; i++) if (inside(i)) { sx += i % W; sy += (i / W) | 0; }
+      const mx = sx / insideArea, my = sy / insideArea;
+      const free = (X, Y) => {
+        X = Math.round(X); Y = Math.round(Y);
+        return X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X) && !others.some((o) => o(Y * W + X));
+      };
+      const fits = (rw, rh) => {
+        for (let t = -1; t <= 1; t += 0.125) {
+          if (!free(mx + t * rw / 2, my - rh / 2) || !free(mx + t * rw / 2, my + rh / 2)
+            || !free(mx - rw / 2, my + t * rh / 2) || !free(mx + rw / 2, my + t * rh / 2)) return false;
+        }
+        return true;
+      };
+      const rects = [];
+      for (const ratio of [0.35, 0.5, 0.7, 1, 1.4, 2, 3, 4.5]) { // width / height
+        let rh = 8;
+        while (fits(rh * ratio, rh)) rh += 2;
+        rh -= 2;
+        if (rh > 8) rects.push({ cx: x0 + mx / k, cy: y0 + my / k, w: (rh * ratio * 0.92) / k, h: (rh * 0.92) / k });
+      }
+      return { rects: rects.length ? rects : [boxRect], ink, halo };
+    }
+
+    // Largest size at which the text fits; words are split only when nothing else fits.
+    function fitKoreanText(ctx, text, maxW, maxH, scaleFactor) {
+      const maxFontSize = Math.max(12, Math.min(48, Math.round(Math.min(maxW, maxH) * 0.34 * scaleFactor)));
+      const minFontSize = 10;
+      const wholeWordSize = Math.max(minFontSize, maxFontSize * 0.6);
+      const words = text.split(/\s+/);
+      let fit;
+      for (const keepWords of [true, false]) {
+        for (let size = maxFontSize; size >= (keepWords ? wholeWordSize : minFontSize); size -= 1) {
+          ctx.font = `700 ${size}px ${BUBBLE_FONT}`;
+          if (keepWords && words.some((word) => ctx.measureText(word).width > maxW)) continue;
+          const lines = wrapKoreanText(ctx, text, maxW);
+          fit = { size, lines, whole: keepWords };
+          if (lines.length * size * 1.24 <= maxH && Math.max(...lines.map((l) => ctx.measureText(l).width)) <= maxW * 1.02) return fit;
+        }
+      }
+      return fit;
+    }
+
+    const BUBBLE_FONT = '"Noto Sans KR", "Pretendard", sans-serif';
+
+    function drawFittedKoreanText(ctx, text, { rects, ink, halo }, scaleFactor) {
+      let best = null;
+      for (const r of rects) {
+        const fit = fitKoreanText(ctx, text, r.w, r.h, scaleFactor);
+        const score = fit.size + (fit.whole ? 100 : 0) - fit.lines.length * 0.5; // same size: fewer lines
+        if (!best || score > best.score) best = { ...fit, score, cx: r.cx, cy: r.cy };
       }
 
       ctx.save();
-      ctx.font = `700 ${chosenSize}px ${fontFamily}`;
-      ctx.fillStyle = '#18181B';
+      ctx.font = `700 ${best.size}px ${BUBBLE_FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      // A thin edge in the background color keeps the text readable over art.
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = best.size * 0.28;
+      ctx.strokeStyle = halo;
+      ctx.fillStyle = ink;
 
-      const lineHeight = chosenSize * 1.24;
-      const startY = cy - ((chosenLines.length - 1) * lineHeight) / 2;
-
-      chosenLines.forEach((line, i) => {
-        ctx.fillText(line, cx, startY + i * lineHeight);
-      });
+      const lineHeight = best.size * 1.24;
+      const startY = best.cy - ((best.lines.length - 1) * lineHeight) / 2;
+      best.lines.forEach((line, i) => ctx.strokeText(line, best.cx, startY + i * lineHeight));
+      best.lines.forEach((line, i) => ctx.fillText(line, best.cx, startY + i * lineHeight));
       ctx.restore();
     }
 
