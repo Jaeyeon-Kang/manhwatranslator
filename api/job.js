@@ -11,6 +11,7 @@
 // (KV_REST_API_URL + KV_REST_API_TOKEN, or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN).
 // Optional: JOB_GAP_MS, the spacing between Gemini calls across all jobs (default 6000).
 const { callGemini, MODEL } = require('./_lib/gemini');
+const { findLines } = require('./_lib/lines');
 const { redis, enabled } = require('./_lib/redis');
 
 const KEEP_SEC = 24 * 60 * 60;
@@ -114,7 +115,7 @@ module.exports = async function handler(req, res) {
       if (hop && prev.status === 'running' && (prev.hop || 0) === hop - 1) claimed = await redis('SET', `job:${id}`, claim, 'EX', String(KEEP_SEC));
     }
     if (claimed !== 'OK') {
-      if (prev.status === 'done') return res.status(200).json({ bubbles: prev.bubbles, model: prev.model, elapsedMs: 0, fromStore: true });
+      if (prev.status === 'done') return res.status(200).json({ bubbles: prev.bubbles, lines: prev.lines, model: prev.model, elapsedMs: 0, fromStore: true });
       if (prev.status === 'error') return res.status(prev.httpStatus || 502).json(prev.body || {});
       return res.status(202).json({ status: 'running' });
     }
@@ -147,8 +148,9 @@ module.exports = async function handler(req, res) {
     out = { status: 502, body: { error: '서버 대기 시간이 부족합니다.', code: 'JOB_TIMEOUT', upstreamStatus: 504, model: MODEL } };
   }
 
+  if (out.status === 200) out.body.lines = await findLines(base64Data);
   const record = out.status === 200
-    ? { status: 'done', bubbles: out.body.bubbles, model: out.body.model }
+    ? { status: 'done', bubbles: out.body.bubbles, lines: out.body.lines, model: out.body.model }
     : { status: 'error', httpStatus: out.status, body: out.body };
   await save(id, record).catch((err) => console.error('job save', String(err.message || err)));
   return res.status(out.status).json({ ...out.body, elapsedMs: Date.now() - started });

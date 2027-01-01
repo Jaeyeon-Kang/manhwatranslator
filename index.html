@@ -846,7 +846,7 @@
         </div>
 
         <div class="px-4 py-2.5 flex items-center justify-between border-b border-line shrink-0">
-          <h2 class="text-[15px] font-bold text-ink">설정</h2>
+          <h2 onclick="onSettingsTitleTap()" class="text-[15px] font-bold text-ink select-none">설정</h2>
           <button onclick="closeSheet('settingsSheet')" class="w-8 h-8 rounded-lg bg-surface text-ink flex items-center justify-center" aria-label="닫기">
             <i data-lucide="x" stroke-width="1.75" class="w-4 h-4"></i>
           </button>
@@ -871,7 +871,7 @@
               <i data-lucide="history" stroke-width="1.75" class="w-5 h-5 text-ink shrink-0" aria-hidden="true"></i>
               <span class="min-w-0 flex-1">
                 <span class="block text-[14px] font-semibold text-ink">업데이트 내역</span>
-                <span id="appVersionText" onclick="onVersionTap(event)" class="block text-[12px] text-muted"></span>
+                <span id="appVersionText" class="block text-[12px] text-muted"></span>
               </span>
               <i data-lucide="chevron-down" stroke-width="1.75" class="w-4 h-4 text-muted shrink-0" aria-hidden="true"></i>
             </summary>
@@ -1170,12 +1170,14 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2027-01-02b';
+    const APP_VERSION = '2027-01-02c';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
     const CHANGELOG = [
       { date: '2027-01-02', items: [
+        '번역문이 원문 자리에 더 정확하게 들어갑니다.',
+        '사진을 밀어서 여러 장 선택해도 순서가 섞이지 않습니다.',
         '전체 저장이 잘 되지 않던 문제를 줄였습니다.',
       ] },
       { date: '2027-01-01', items: [
@@ -1556,8 +1558,10 @@
           width: p.width,
           height: p.height,
           bubbles: p.bubbles || [],
+          lines: p.lines || [],
           failed: p.failed || null,
           jobId: p.jobId || null,
+          crop: p.crop || null,
           drawnOk: Boolean(p.drawnOk),
           hasTr: Boolean(p.translatedBlob)
         }))
@@ -1617,8 +1621,10 @@
           width: pm.width,
           height: pm.height,
           bubbles: pm.bubbles || [],
+          lines: pm.lines || [],
           failed: pm.failed || null,
           jobId: tr ? null : (pm.jobId || null),
+          crop: pm.crop || null,
           drawnOk: Boolean(pm.drawnOk),
           translatedBlob: tr || null,
           translatedUrl: tr ? URL.createObjectURL(tr) : null,
@@ -2064,9 +2070,16 @@
       }
       // Keep the order the photo picker hands over: on iPhone that is the order the photos were tapped.
       // (File names are random IDs like 1E36E3A7-....jpeg, so sorting by name scrambles them.)
-      const imageFiles = picked;
+      // Swiping over photos in the picker zigzags: every other row comes backwards. Then, and only then,
+      // put them in the order they were taken. An order chosen by tapping has bigger jumps and is kept.
+      const byTime = [...picked].sort((a, b) => a.lastModified - b.lastModified);
+      const shifts = picked.map((f, i) => Math.abs(byTime.indexOf(f) - i));
+      const swiped = opts.source !== 'paste' && picked.length >= 6 && new Set(picked.map((f) => f.lastModified)).size === picked.length
+        && Math.max(...shifts) >= 1 && Math.max(...shifts) <= 4;
+      const imageFiles = swiped ? byTime : picked;
       logEvent('info', 'files_added', {
         count: picked.length,
+        swiped,
         pickerOrder: picked.map((f) => ({ name: f.name, size: f.size, type: f.type, lastModified: f.lastModified }))
       });
 
@@ -2093,6 +2106,18 @@
           console.error('이미지 로드 실패:', err);
           logEvent('error', 'image_load_failed', { name: file.name, type: file.type, size: file.size });
         }
+      }
+
+      if (swiped) {
+        const added = state.pages.slice(startIndex);
+        showUndoToast('촬영한 순서로 정렬했습니다.', 8000, () => {
+          const slots = state.pages.map((p, i) => (added.includes(p) ? i : -1)).filter((i) => i >= 0);
+          const current = getCurrentPage();
+          const back = picked.map((f) => added.find((p) => p.file === f)).filter((p) => state.pages.includes(p));
+          slots.forEach((slot, n) => { state.pages[slot] = back[n]; });
+          state.currentIndex = Math.max(0, state.pages.indexOf(current));
+          renderUI();
+        }, '선택한 순서로');
       }
 
       if (wasEmpty) {
@@ -3187,11 +3212,12 @@
       });
     }
 
-    function showUndoToast(message, ms, onUndo) {
+    function showUndoToast(message, ms, onUndo, label = '실행 취소') {
       const container = document.getElementById('toastContainer');
       const el = document.createElement('div');
       el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-ink text-onink text-[13px] font-semibold shadow-lg flex items-center gap-3';
-      el.innerHTML = `<span></span><button type="button" class="h-8 px-3 rounded-lg bg-surface text-ink text-[12px] font-bold">실행 취소</button>`;
+      el.innerHTML = `<span></span><button type="button" class="h-8 px-3 rounded-lg bg-surface text-ink text-[12px] font-bold"></button>`;
+      el.querySelector('button').textContent = label;
       el.querySelector('span').textContent = message;
       const close = () => el.remove();
       el.querySelector('button').addEventListener('click', () => {
@@ -3475,7 +3501,8 @@
         throwIfStopped();
         state.batchPage = page;
         setProgress(true, `사진 준비하는 중… ${i + 1}/${toSend.length}`, Math.round((i / toSend.length) * 100));
-        const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
+        const { base64, mimeType, crop } = await compressImageForApi(page.originalUrl, 1280);
+        page.crop = crop;
         sendJob(page, base64, mimeType, onUploaded);
       }
       scheduleSave();
@@ -3496,7 +3523,7 @@
         try {
           const res = await fetch(`/api/job?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
           const rec = await res.json();
-          if (rec.status === 'done') return { ok: true, status: 200, data: { bubbles: rec.bubbles, model: rec.model } };
+          if (rec.status === 'done') return { ok: true, status: 200, data: { bubbles: rec.bubbles, lines: rec.lines, model: rec.model } };
           if (rec.status === 'error') return { ok: false, status: rec.httpStatus || 502, data: rec.body || {} };
           if (rec.status === 'unknown' || rec.enabled === false) return null;
           if (rec.status === 'running' && Date.now() - (rec.since || 0) > 6 * 60 * 1000) return null; // the server gave up
@@ -3528,7 +3555,7 @@
       }
       if (answer.ok) {
         logEvent('info', 'job_ok', { ...ctx, id, bubbles: (answer.data.bubbles || []).length, fromStore: Boolean(answer.data.fromStore) });
-        return Array.isArray(answer.data.bubbles) ? answer.data.bubbles : [];
+        return { bubbles: Array.isArray(answer.data.bubbles) ? answer.data.bubbles : [], lines: answer.data.lines };
       }
       const err = proxyAnswerError(answer.status, answer.data);
       logEvent('error', 'job_fail', { ...ctx, id, code: err.code, retryable: err.retryable, ...err.info });
@@ -3536,28 +3563,41 @@
       throw err;
     }
 
+    // Box of the picture that was sent -> box of the whole picture (both 0 to 1000).
+    function fromCrop(box, crop) {
+      if (!crop || !Array.isArray(box) || box.length !== 4) return box;
+      const y = (v) => (crop.top + (v / 1000) * (crop.bottom - crop.top)) * 1000;
+      return [y(box[0]), box[1], y(box[2]), box[3]];
+    }
+
     async function translateSinglePage(page, stepNum, totalSteps) {
       const prefix = totalSteps > 1 ? `[${stepNum}/${totalSteps}] ` : '';
       const ctx = { page: state.pages.indexOf(page) + 1, name: page.name };
-      let bubbles = page.failed?.code === 'DRAW' && page.bubbles?.length
-        ? page.bubbles // already translated, only the drawing failed
+      let answer = page.failed?.code === 'DRAW' && page.bubbles?.length
+        ? page // already translated, only the drawing failed
         : await collectJob(page, prefix, ctx);
-      if (!bubbles) {
+      if (!answer) {
         setProgress(true, `${prefix}그림 준비하는 중…`, 20);
-        const { base64, mimeType } = await compressImageForApi(page.originalUrl, 1280);
+        const { base64, mimeType, crop } = await compressImageForApi(page.originalUrl, 1280);
+        page.crop = crop;
         ctx.sizeKB = Math.round((base64.length * 0.75) / 1024);
-        bubbles = await translateWithRetry(base64, mimeType, prefix, ctx);
+        answer = await translateWithRetry(base64, mimeType, prefix, ctx);
       }
       if (state.stopRequested) throw new PausedError();
 
-      page.bubbles = bubbles.map((b, i) => ({
-        id: `b_${i}`,
-        box_2d: b.box_2d,
-        original: b.original || '',
-        translated: b.translated || '',
-        shape: b.shape === 'rect' ? 'rect' : 'ellipse',
-        enabled: true
-      }));
+      if (answer !== page) {
+        page.bubbles = answer.bubbles.map((b, i) => ({
+          id: `b_${i}`,
+          box_2d: fromCrop(b.box_2d, page.crop),
+          original: b.original || '',
+          translated: b.translated || '',
+          shape: b.shape === 'rect' ? 'rect' : 'ellipse',
+          enabled: true
+        }));
+        page.lines = (answer.lines || []).map((lines) => lines.map(([thick, ...points]) => [
+          thick, ...points.map((v, i) => (i % 2 && page.crop ? (page.crop.top + (v / 1000) * (page.crop.bottom - page.crop.top)) * 1000 : v))
+        ]));
+      }
 
       setProgress(true, `${prefix}한국어 글자 넣는 중…`, 85);
       await renderTranslatedCanvas(page);
@@ -3665,10 +3705,52 @@
     }
 
     async function compressImageForApi(url, maxSide = 1280) {
-      const { canvas } = await drawToCanvas(url, { maxSide });
-      const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      const { canvas, w, h } = await drawToCanvas(url, { maxSide: maxSide * 2 });
+      const crop = findBars(canvas, w, h); // part of the height that is sent
+      const top = Math.round(crop.top * h);
+      const height = Math.round(crop.bottom * h) - top;
+      const scale = Math.min(1, maxSide / Math.max(w, height));
+      const out = document.createElement('canvas');
+      out.width = Math.round(w * scale);
+      out.height = Math.round(height * scale);
+      const ctx = out.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(canvas, 0, top, w, height, 0, 0, out.width, out.height);
       releaseCanvas(canvas);
-      return { base64, mimeType: 'image/jpeg' };
+      const blank = hasSeeThroughPoint(ctx, out.width, out.height);
+      const base64 = out.toDataURL('image/jpeg', 0.85).split(',')[1];
+      releaseCanvas(out);
+      if (blank) throw new TranslateError('DRAW', '메모리가 부족해 그림을 그리지 못했습니다. 잠시 후 다시 그립니다.');
+      return { base64, mimeType: 'image/jpeg', crop };
+    }
+
+    // A screenshot of a comic has plain bars above and below it, and the clock in the upper one. With
+    // them the AI misplaces text badly. Returns the part between them, as fractions of the height.
+    function findBars(canvas, w, h) {
+      const all = { top: 0, bottom: 1 };
+      if (h / w < 1.7) return all; // not the shape of a phone screen
+      const W = 100;
+      const H = Math.round((h / w) * W);
+      const small = document.createElement('canvas');
+      small.width = W;
+      small.height = H;
+      const ctx = small.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(canvas, 0, 0, W, H);
+      const px = ctx.getImageData(0, 0, W, H).data;
+      releaseCanvas(small);
+      const light = (x, y) => px[(y * W + x) * 4 + 1];
+      const scan = (edge, start, step) => {
+        const color = light(1, edge);
+        const plain = (y) => { for (let x = 0; x < W; x++) if (Math.abs(light(x, y) - color) > 14) return false; return true; };
+        if (!plain(edge) || !plain(start)) return edge;
+        let y = start;
+        while (y > 0 && y < H - 1 && plain(y + step)) y += step;
+        return y;
+      };
+      const top = scan(0, Math.round(H * 0.06), 1);        // below the clock
+      const bottom = scan(H - 1, Math.round(H * 0.97), -1); // above the home bar
+      const cut = { top: top > H * 0.06 ? top / H : 0, bottom: bottom < H * 0.97 ? (bottom + 1) / H : 1 };
+      return cut.bottom - cut.top > 0.2 && cut.bottom - cut.top < 0.92 ? cut : all;
     }
 
     // ---------- Error handling & retry ----------
@@ -3834,7 +3916,7 @@
             bubbles: result.bubbles.length
           });
           if (state.minGapMs > 0) state.minGapMs = Math.max(0, state.minGapMs - 2000);
-          return result.bubbles;
+          return result;
         } catch (err) {
           if (err instanceof PausedError || state.stopRequested) throw new PausedError();
           const e = err instanceof TranslateError
@@ -3937,6 +4019,7 @@
 
         return {
           bubbles: Array.isArray(proxyData.bubbles) ? proxyData.bubbles : [],
+          lines: proxyData.lines,
           model: proxyData.model,
           elapsedMs: proxyData.elapsedMs
         };
@@ -4064,8 +4147,13 @@
         });
 
       // Erase everything first: a new line must not be taken for old lettering.
-      // Bubbles go first. Their outline shows where the text is; the rest is matched to what is left.
-      for (const job of jobs) job.place = eraseLettering(canvas, ctx, job, jobs, true);
+      // First the texts for which the server found the lines of lettering. Then bubbles: their
+      // outline shows where the text is. The rest is matched to what is left.
+      if (page.lines?.length) {
+        matchLettering(canvas, jobs, page.lines);
+        for (const job of jobs) if (job.size) job.place = eraseLettering(canvas, ctx, job, jobs);
+      }
+      for (const job of jobs) job.place ||= eraseLettering(canvas, ctx, job, jobs, true);
       const rest = jobs.filter((job) => !job.place);
       matchLettering(canvas, rest);
       for (const job of rest) job.place = eraseLettering(canvas, ctx, job, jobs);
@@ -4086,10 +4174,17 @@
       page.drawnOk = true;
     }
 
+    // Length of a text in full-size letters.
+    function countLetters(text) {
+      return [...text.replace(/\s/g, '').replace(/[.・]{2,}/g, (dots) => '…'.repeat(Math.ceil(dots.length / 3)))]
+        .reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 || '、。，！？'.includes(ch) ? 0.6 : 1), 0);
+    }
+
     // The AI reads the text well but places it loosely (off by several letters at times). So find the
     // columns or rows of letters on the page and give each text the ones that hold about as many
     // letters as it has, close to where the AI saw it. Sets x, y, w, h and the letter size on the job.
-    function matchLettering(canvas, jobs) {
+    // With `found` (lines of lettering from the server) it uses those instead of looking for columns itself.
+    function matchLettering(canvas, jobs, found) {
       const k = Math.min(1, 1400 / Math.max(canvas.width, canvas.height));
       const W = Math.round(canvas.width * k), H = Math.round(canvas.height * k);
       const small = document.createElement('canvas');
@@ -4135,22 +4230,23 @@
       const flip = (a) => ({ ...a, l: a.t, r: a.b, t: a.l, b: a.r });
 
       const options = [];
-      jobs.forEach((job, n) => {
-        const text = job.original.replace(/\s/g, '').replace(/[.・]{2,}/g, (dots) => '…'.repeat(Math.ceil(dots.length / 3)));
-        const count = [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 || '、。，！？'.includes(ch) ? 0.6 : 1), 0);
+      if (found) options.push(...lineOptions(jobs, found, W, H, k));
+      else jobs.forEach((job, n) => {
+        const count = countLetters(job.original);
         if (!count) return;
         const box = { l: job.x * k, r: (job.x + job.w) * k, t: job.y * k, b: (job.y + job.h) * k };
+        const trust = 1 + Math.min(count, 30) / 8; // a long text is known by its length, even far from the AI's box
         const guess = Math.sqrt(((box.r - box.l) * (box.b - box.t)) / (count * 1.5)); // size of a letter
 
         for (const across of [false, true]) { // columns, then rows (the same with x and y swapped)
           const at = across ? flip(box) : box;
           const odd = at.r - at.l > (at.b - at.t) * 1.2 && count > 1.5 ? 0.8 : 0; // the AI saw it lying the other way
           for (const size of [guess * 0.5, guess * 0.65, guess * 0.8, guess, guess * 1.25]) {
-            const reach = Math.max(H * 0.05, size * 3);
+            const reach = Math.max(H * 0.05 * trust, size * 3);
             const near = pieces.map(across ? flip : (a) => a).filter((a) => a.r - a.l < size * 1.7 && a.b - a.t < size * 1.9
               && Math.max(a.r - a.l, a.b - a.t) > size * 0.12
               && a.r > at.l - reach && a.l < at.r + reach && a.b > at.t - reach && a.t < at.b + reach);
-            if (near.length > 700) continue;
+            if (near.length > 1500) continue;
 
             // Letters one below the other make a column.
             near.sort((a, b) => a.t - b.t);
@@ -4176,7 +4272,7 @@
                 const fill = c.ink / ((c.r - c.l) * (c.b - c.t));
                 return c.r - c.l > size * 0.45 && c.r - c.l < size * 1.6 && c.b - c.t > size * 0.6 && fill > 0.11 && fill < 0.6;
               });
-            if (columns.length > 30) continue;
+            if (columns.length > 60) continue;
 
             // Neighboring columns that start or run side by side make up one text.
             const touches = (a, b) => {
@@ -4204,7 +4300,7 @@
                 const away = Math.hypot(all.l + all.r - at.l - at.r, all.t + all.b - at.t - at.b) / 2;
                 const misfit = Math.abs(Math.log(letters / count));
                 if (misfit > 0.3 || letter < size * 0.75) continue;
-                const cost = odd + Math.max(0, Math.abs(Math.log(letter / guess)) - 0.3) * 2.5 + Math.max(0, misfit - 0.08) * 3 + away / (H * 0.065)
+                const cost = odd + Math.max(0, Math.abs(Math.log(letter / guess)) - 0.3) * 2.5 + Math.max(0, misfit - 0.08) * 3 + away / (H * 0.065 * trust)
                   + Math.max(0, Math.abs(Math.log((Math.max(...list.map((c) => c.big)) * 1.1) / letter)) - 0.15) * 1.2 // two columns taken for one
                   + Math.abs(Math.log((all.r - all.l) / (at.r - at.l))) * 0.25 + Math.abs(Math.log((all.b - all.t) / (at.b - at.t))) * 0.25;
                 if (cost < Math.min(2.4, 1.3 + count * 0.35)) options.push({ n, cost, size: letter, spare: (letters, others) => { // columns beside these that no text has claimed
@@ -4233,29 +4329,33 @@
       });
 
       // The best combination for the whole page, in which no letters are used twice.
-      const clash = (a, b) => a.parts.some((p) => b.parts.some((q) => Math.min(p.r, q.r) - Math.max(p.l, q.l) > 2 && Math.min(p.b, q.b) - Math.max(p.t, q.t) > 2));
+      const clash = (a, b) => (!a.box || !b.box || (a.box.l < b.box.r && a.box.r > b.box.l && a.box.t < b.box.b && a.box.b > b.box.t)) && a.parts.some((p) => b.parts.some((q) => Math.min(p.r, q.r) - Math.max(p.l, q.l) > 2 && Math.min(p.b, q.b) - Math.max(p.t, q.t) > 2));
       let plans = [{ cost: 0, picks: [] }];
-      jobs.forEach((_, n) => {
+      const choices = jobs.map((_, n) => {
         const same = new Set();
-        const mine = options.filter((o) => o.n === n).sort((a, b) => a.cost - b.cost).filter((o) => {
+        return options.filter((o) => o.n === n).sort((a, b) => a.cost - b.cost).filter((o) => {
           const key = o.parts.map((a) => Math.round(a.l / 3) + ',' + Math.round(a.t / 3)).sort().join(';');
           return !same.has(key) && same.add(key);
         }).slice(0, 25);
-        const next = plans.map((plan) => ({ ...plan, cost: plan.cost + 2.5 })); // this text stays where the AI saw it
+      }).map((list, n) => Object.assign(list, { alone: found ? aloneCost(countLetters(jobs[n].original)) : 2.5 }));
+      // The surest texts first. Others then cannot crowd out the plans in which these keep their letters.
+      if (found) choices.sort((a, b) => (a[0]?.cost ?? 9) - (b[0]?.cost ?? 9));
+      choices.forEach((mine) => {
+        const next = plans.map((plan) => ({ ...plan, cost: plan.cost + mine.alone })); // this text stays where the AI saw it
         for (const plan of plans) {
           for (const o of mine) if (!plan.picks.some((q) => clash(o, q))) next.push({ cost: plan.cost + o.cost, picks: [...plan.picks, o] });
         }
         plans = next.sort((a, b) => a.cost - b.cost).slice(0, 120);
       });
-      const found = plans[0].picks;
-      for (const o of found) {
-        const taken = found.flatMap((q) => q.parts);
+      const picks = plans[0].picks;
+      for (const o of picks) {
+        const taken = picks.flatMap((q) => q.parts);
         o.parts = [...o.parts, ...o.spare(o.letters, (c) => clash({ parts: [c] }, { parts: taken }))];
       }
-      const used = found.flatMap((o) => o.parts);
+      const used = picks.flatMap((o) => o.parts);
 
       const meet = (a, b, pad) => a.l < b.r + pad && a.r > b.l - pad && a.t < b.b + pad && a.b > b.t - pad;
-      for (const o of found) {
+      for (const o of picks) {
         // Bits that belong to the same lines: dots, question marks, parts of a letter that stand apart.
         const mine = new Set(o.parts);
         const down = o.parts.reduce((sum, a) => sum + (a.b - a.t) - (a.r - a.l), 0) > 0;
@@ -4284,6 +4384,79 @@
         });
       }
     }
+
+    // Sets of neighboring lines that hold about as many letters as a text, for every text.
+    function lineOptions(jobs, found, W, H, k) {
+      const options = [];
+      for (const source of found) {
+        const lines = source.map(([thick, ...p]) => {
+          const t = (thick / 1000) * W;
+          const points = [];
+          for (let i = 0; i < p.length; i += 2) points.push([(p[i] / 1000) * W, (p[i + 1] / 1000) * H]);
+          const [a, b] = [points[0], points[points.length - 1]];
+          const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          const across = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]);
+          const parts = []; // small boxes along the line, which may be tilted or bowed
+          for (let i = 1; i < points.length; i++) {
+            const [p, q] = [points[i - 1], points[i]];
+            const steps = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / (t * 2)));
+            for (let n = 0; n < steps; n++) {
+              const xs = [p[0] + ((q[0] - p[0]) * n) / steps, p[0] + ((q[0] - p[0]) * (n + 1)) / steps];
+              const ys = [p[1] + ((q[1] - p[1]) * n) / steps, p[1] + ((q[1] - p[1]) * (n + 1)) / steps];
+              const px = across ? 0 : t * 0.42, py = across ? t * 0.42 : 0;
+              parts.push({ l: Math.min(...xs) - px, r: Math.max(...xs) + px, t: Math.min(...ys) - py, b: Math.max(...ys) + py });
+            }
+          }
+          const box = { l: Math.min(...parts.map((c) => c.l)), r: Math.max(...parts.map((c) => c.r)), t: Math.min(...parts.map((c) => c.t)), b: Math.max(...parts.map((c) => c.b)) };
+          return { thick: t, length, across, single: length < t * 1.5, parts, box, letters: Math.max(1, length / (t * 0.97)) };
+        });
+        const touches = (a, b) => {
+          const size = Math.max(a.thick, b.thick);
+          if (size > Math.min(a.thick, b.thick) * 1.5 || (a.across !== b.across && !a.single && !b.single)) return false;
+          const gapX = Math.max(a.box.l, b.box.l) - Math.min(a.box.r, b.box.r), gapY = Math.max(a.box.t, b.box.t) - Math.min(a.box.b, b.box.b);
+          const [side, along] = (a.single ? b : a).across ? [gapY, gapX] : [gapX, gapY];
+          return (side < size * 2 && along < 0) || (along < size * 1.5 && side < -size * 0.5);
+        };
+        const close = (a, b) => { // no wide space between them
+          const gapX = Math.max(a.box.l, b.box.l) - Math.min(a.box.r, b.box.r), gapY = Math.max(a.box.t, b.box.t) - Math.min(a.box.b, b.box.b);
+          return Math.max(gapX, gapY) < Math.max(a.thick, b.thick) * 1.3;
+        };
+        const near = lines.map((a) => lines.map((b, i) => (a !== b && touches(a, b) ? i : -1)).filter((i) => i >= 0));
+        jobs.forEach((job, n) => {
+          const count = countLetters(job.original);
+          if (!count) return;
+          const box = { l: job.x * k, r: (job.x + job.w) * k, t: job.y * k, b: (job.y + job.h) * k };
+          const rows = job.original.trim().split(/\n+/).length;
+          const trust = 1 + Math.max(0, Math.min(count, 30) - 8) / 5; // a long text is known by its length, even far from the AI's box
+          const tried = new Set();
+          let sets = lines.map((_, i) => [i]);
+          for (let depth = 0; depth < 14 && sets.length; depth++) {
+            const bigger = [];
+            for (const set of sets) {
+              const key = set.join();
+              if (tried.has(key) || tried.size > 4000) continue;
+              tried.add(key);
+              const list = set.map((i) => lines[i]);
+              const letters = list.reduce((sum, c) => sum + c.letters, 0);
+              if (letters < count * 1.2) for (const i of new Set(set.flatMap((i) => near[i]))) if (!set.includes(i)) bigger.push([...set, i].sort((a, b) => a - b));
+              const upright = list[0].across ? count : countLetters(job.original.replace(/[A-Za-z]/g, '字')); // Latin letters one below the other
+              const misfit = Math.min(Math.abs(Math.log(letters / count)), Math.abs(Math.log(letters / upright)));
+              if (misfit > (count < 4 ? 0.7 : count > 12 && letters < count ? 0.6 : 0.35)) continue; // a line of a long text may have been missed
+              const all = { l: Math.min(...list.map((c) => c.box.l)), r: Math.max(...list.map((c) => c.box.r)), t: Math.min(...list.map((c) => c.box.t)), b: Math.max(...list.map((c) => c.box.b)) };
+              const away = Math.hypot(all.l + all.r - box.l - box.r, all.t + all.b - box.t - box.b) / 2;
+              const cost = Math.max(0, misfit - 0.06) * 3 + away / (H * 0.065 * trust) + (rows > 1 ? Math.min(3, Math.abs(rows - set.length)) * 0.25 : 0)
+                + list.filter((c, i) => list.length > 1 && !list.some((d, j) => i !== j && close(c, d))).length * 0.3;
+              if (cost < aloneCost(count)) options.push({ n, cost, size: list.reduce((sum, c) => sum + c.thick * c.length, 0) / list.reduce((sum, c) => sum + c.length, 0), letters, spare: () => [], box: all, parts: list.flatMap((c) => c.parts) });
+            }
+            sets = bigger;
+          }
+        });
+      }
+      return options;
+    }
+
+    // What it costs to leave a text where the AI saw it. Long texts should rather find their lines.
+    const aloneCost = (count) => 2.5 + Math.min(40, count) * 0.04;
 
     // Removes only the strokes of the original letters, so the bubble outline and the art stay.
     // Returns where the translation goes: { rects, ink, halo }.
@@ -4401,9 +4574,20 @@
         if (!main) break;
       }
 
+      // Nothing like this text here: the AI's box is wrong. Write the translation, but do not touch the art.
+      const leaveArt = () => {
+        releaseCanvas(small);
+        return { rects: [boxRect], ink, halo };
+      };
+      const letteringHere = (pieces) => {
+        const n = countLetters(box.original || '');
+        return n < 6 || pieces.length >= n * 0.4;
+      };
       // Lettering on busy art cannot be told apart from it: cover it like before.
       const cover = () => {
         if (bubblesOnly) { releaseCanvas(small); return null; }
+        const most = Math.min(box.w, box.h) * k * 0.6;
+        if (!box.size && !letteringHere(label(isInk, own, true).areas.filter((a) => a.within > a.size / 2 && a.length < most))) return leaveArt();
         ctx.fillStyle = halo;
         ctx.beginPath();
         if (box.shape === 'rect') ctx.roundRect(box.x, box.y, box.w, box.h, 6);
@@ -4449,6 +4633,27 @@
         letters = loose;
         const lengths = loose.map((a) => a.length).sort((a, b) => b - a);
         letterSize = lengths[lengths.length >> 2] || 0;
+      }
+      const chars = countLetters(box.original || '');
+      const enough = (pieces) => chars < 4 || pieces >= chars * 0.4;
+      if (closed) {
+        // Eyes and a mouth in a face look like a bubble with letters, but there are far too few of them.
+        const pieces = letters.filter((a) => a.length > letterSize * 0.25).length;
+        if (!enough(pieces)) closed = false;
+        // Far more letters than this text has: two texts share the bubble. Find out which are whose first.
+        if (bubblesOnly && chars >= 3) {
+          const em = letterSize * 1.1;
+          const lengthOf = (side, from, to) => {
+            const rows = [];
+            for (const a of letters) {
+              const at = (a[side[0]] + a[side[1]]) / 2;
+              const row = rows.find((r) => Math.abs(r.at - at) < em * 0.55);
+              if (row) { row.from = Math.min(row.from, a[from]); row.to = Math.max(row.to, a[to]); } else rows.push({ at, from: a[from], to: a[to] });
+            }
+            return rows.reduce((sum, r) => sum + (r.to - r.from) / em, 0);
+          };
+          if (Math.min(lengthOf(['left', 'right'], 'top', 'bottom'), lengthOf(['top', 'bottom'], 'left', 'right')) > chars * 1.5) closed = false;
+        }
       }
       const shared = closed && allBoxes.some((b) => {
         const X = Math.round((b.x + b.w / 2 - x0) * k), Y = Math.round((b.y + b.h / 2 - y0) * k);
@@ -4510,6 +4715,7 @@
           inkInBox += a.within;
           if (isLetter[a.id]) erased += a.within;
         }
+        if (!box.size && !letteringHere(strokes.areas.filter((a) => isLetter[a.id]))) return leaveArt();
       }
 
       // Letters that touch a line: cut out the part that is folded up like a letter
@@ -4533,7 +4739,7 @@
       for (let i = 0; i < N; i++) {
         if (!isLetter[strokes.ids[i]]) continue;
         const X = i % W, Y = (i / W) | 0;
-        const soft = closed ? 5 : 2; // soft edges of the strokes and the JPEG noise around them
+        const soft = closed ? 5 : box.size ? Math.max(2, Math.min(9, Math.round(box.size * k * 0.22))) : 2; // soft edges of the strokes and the JPEG noise around them
         for (let dy = -soft; dy <= soft; dy++) for (let dx = -soft; dx <= soft; dx++) {
           if (X + dx < 0 || X + dx >= W || Y + dy < 0 || Y + dy >= H) continue;
           const j = i + dy * W + dx;
@@ -4575,6 +4781,17 @@
       ctx.drawImage(small, x0, y0, x1 - x0, y1 - y0);
       releaseCanvas(small);
 
+      const free = (X, Y) => {
+        X = Math.round(X); Y = Math.round(Y);
+        return X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
+      };
+      const fits = (mx, my, rw, rh) => {
+        for (let t = -1; t <= 1; t += 0.125) {
+          if (!free(mx + t * rw / 2, my - rh / 2) || !free(mx + t * rw / 2, my + rh / 2)
+            || !free(mx - rw / 2, my + t * rh / 2) || !free(mx + rw / 2, my + t * rh / 2)) return false;
+        }
+        return true;
+      };
       if (!closed || shared) {
         // One column of Japanese is too narrow for Korean: use some room beside it, up to the next text.
         const rects = [boxRect];
@@ -4593,10 +4810,12 @@
         };
         for (let x = box.x - 2; x > from; x -= 1 / k) if (barrier(x)) { from = x + 6; break; }
         for (let x = box.x + box.w + 2; x < to; x += 1 / k) if (barrier(x)) { to = x - 6; break; }
-        for (const wider of box.size ? [1.25, 1.6, 2, 2.6, 3.4] : box.h > box.w * 2.2 ? [2] : []) {
+        for (const wider of shared ? [1.1, 1.2, 1.3, 1.4, 1.5, 1.65, 1.8, 2, 2.3] : box.size ? [1.25, 1.6, 2, 2.6, 3.4] : box.h > box.w * 2.2 ? [2] : []) {
           const rw = Math.min(box.w * wider, to - from);
           if (rw <= boxRect.w) continue;
-          rects.push({ ...boxRect, w: rw, cx: Math.min(Math.max(boxRect.cx, from + rw / 2), to - rw / 2) });
+          const cx = Math.min(Math.max(boxRect.cx, from + rw / 2), to - rw / 2);
+          if (shared && !fits((cx - x0) * k, (boxRect.cy - y0) * k, rw * k * 1.06, boxRect.h * k * 0.7)) continue;
+          rects.push({ ...boxRect, w: rw, cx });
         }
         return { rects, ink, halo, size: box.size };
       }
@@ -4604,17 +4823,6 @@
       // The widest boxes of several proportions that fit in the bubble, around its center.
       let sx = 0, sy = 0;
       for (let i = 0; i < N; i++) if (inside(i)) { sx += i % W; sy += (i / W) | 0; }
-      const free = (X, Y) => {
-        X = Math.round(X); Y = Math.round(Y);
-        return X >= 0 && X < W && Y >= 0 && Y < H && inside(Y * W + X);
-      };
-      const fits = (mx, my, rw, rh) => {
-        for (let t = -1; t <= 1; t += 0.125) {
-          if (!free(mx + t * rw / 2, my - rh / 2) || !free(mx + t * rw / 2, my + rh / 2)
-            || !free(mx - rw / 2, my + t * rh / 2) || !free(mx + rw / 2, my + t * rh / 2)) return false;
-        }
-        return true;
-      };
       const roomAt = (mx, my) => {
         const rects = [];
         for (const ratio of [0.35, 0.5, 0.7, 1, 1.4, 2, 3, 4.5]) { // width / height
@@ -4637,8 +4845,37 @@
       const all = blocks.reduce((sum, c) => sum + c.size, 0);
       blocks = blocks.filter((c) => c.size > all * 0.15)
         .sort((c, d) => (Math.min(c.bottom, d.bottom) - Math.max(c.top, d.top) > 0.4 * Math.min(c.bottom - c.top, d.bottom - d.top) ? d.left - c.left : c.top - d.top)); // reading order
+      if (blocks.length === 1) {
+        // The letters of joined bubbles can be close together. Look for a narrow place in the outline.
+        const depth = new Float32Array(N); // distance to the outline
+        for (let i = 0; i < N; i++) depth[i] = inside(i) ? 1e4 : 0;
+        const step = (i, j, d) => { if (j >= 0 && j < N && depth[j] + d < depth[i]) depth[i] = depth[j] + d; };
+        for (let i = 0; i < N; i++) { step(i, i - 1, 1); step(i, i - W, 1); step(i, i - W - 1, 1.4); step(i, i - W + 1, 1.4); }
+        for (let i = N - 1; i >= 0; i--) { step(i, i + 1, 1); step(i, i + W, 1); step(i, i + W + 1, 1.4); step(i, i + W - 1, 1.4); }
+        let deepest = 0;
+        for (let i = 0; i < N; i++) if (depth[i] > deepest) deepest = depth[i];
+        for (let f = 0.3; f <= 0.75; f += 0.09) {
+          const lobes = label((i) => depth[i] > deepest * f, (i) => depth[i] > deepest * Math.min(0.92, f + 0.12), false).areas.filter((a) => a.within);
+          if (lobes.length !== 2) continue;
+          const [a, b] = lobes;
+          const mid = (c) => [(c.left + c.right) / 2, (c.top + c.bottom) / 2];
+          const near = (x, y, [mx, my]) => Math.hypot(x - mx, y - my);
+          const halves = [a, b].map(() => []);
+          for (const c of letters) halves[near(...mid(c), mid(a)) < near(...mid(c), mid(b)) ? 0 : 1].push(c);
+          const ink = halves.map((list) => list.reduce((sum, c) => sum + c.size, 0));
+          if (Math.min(...ink) < all * 0.2) break;
+          blocks = [a, b].map((c, n) => ({ left: c.left, right: c.right, top: c.top, bottom: c.bottom, size: ink[n] }))
+            .sort((c, d) => (d.left + d.right) - (c.left + c.right)); // right one first
+          break;
+        }
+      }
       const areas = blocks.map((c) => ({ share: c.size / all, rects: roomAt((c.left + c.right) / 2, (c.top + c.bottom) / 2) }));
       const rects = [...roomAt(sx / insideArea, sy / insideArea), ...areas.flatMap((c) => c.rects)];
+      // An odd shape can have most of its room away from the middle.
+      const largest = (list) => Math.max(0, ...list.map((r) => r.w * r.h));
+      const elsewhere = [];
+      for (let gy = 1; gy < 8; gy++) for (let gx = 1; gx < 8; gx++) elsewhere.push(...roomAt(main.left + (main.right - main.left) * gx / 8, main.top + (main.bottom - main.top) * gy / 8));
+      if (largest(rects) < largest(elsewhere) * 0.45) rects.push(...elsewhere);
       return { rects: rects.length ? rects : [boxRect], areas: areas.length > 1 && areas.every((c) => c.rects.length) ? areas : null, ink, halo };
     }
 
@@ -4890,23 +5127,16 @@
 
     // Admin: 설정 > 업데이트 내역, tap the version 7 times quickly (again to turn it off). Remembered on this phone.
     // It only hides an extra menu; it protects nothing.
-    let versionTaps = [];
-    let versionTimer = null;
+    let adminTaps = [];
     function isAdmin() {
       try { return localStorage.getItem('manga_tr_admin') === '1'; } catch (_) { return false; }
     }
 
-    function onVersionTap(event) {
-      // Opening the list moves this text away from the finger, so it opens only after a single tap.
-      event.preventDefault();
+    function onSettingsTitleTap() {
       const now = Date.now();
-      versionTaps = [...versionTaps.filter((t) => now - t < 4000), now];
-      clearTimeout(versionTimer);
-      if (now - (versionTaps.at(-2) || 0) > 600) {
-        versionTimer = setTimeout(() => { const card = document.getElementById('changelogCard'); card.open = !card.open; }, 400);
-      }
-      if (versionTaps.length < 7) return;
-      versionTaps = [];
+      adminTaps = [...adminTaps.filter((t) => now - t < 4000), now];
+      if (adminTaps.length < 7) return;
+      adminTaps = [];
       const on = !isAdmin();
       try { localStorage.setItem('manga_tr_admin', on ? '1' : '0'); } catch (_) {}
       showToast(on ? '관리자 모드를 켰습니다.' : '관리자 모드를 껐습니다.');

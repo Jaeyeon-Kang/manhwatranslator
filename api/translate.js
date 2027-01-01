@@ -3,6 +3,7 @@
 //   GEMINI_API_KEY  (required)  Gemini API key, never sent to the browser
 //   GEMINI_MODEL    (optional)  override the model, default gemini-3-flash-preview
 const { callGemini } = require('./_lib/gemini');
+const { findLines } = require('./_lib/lines');
 
 module.exports = async function handler(req, res) {
   const reqId = String(req.headers['x-client-req-id'] || '').slice(0, 40);
@@ -25,6 +26,6 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: '이미지 데이터가 없습니다.' });
   }
 
-  const out = await callGemini({ base64Data, mimeType, tone, reqId, apiKey });
-  return res.status(out.status).json(out.body);
+  const [out, lines] = await Promise.all([callGemini({ base64Data, mimeType, tone, reqId, apiKey }), findLines(base64Data)]);
+  return res.status(out.status).json(out.status === 200 ? { ...out.body, lines } : out.body);
 };

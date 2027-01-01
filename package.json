@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "onnxruntime-web": "1.31.1"
+  }
+}
