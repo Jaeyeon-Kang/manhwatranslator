@@ -566,7 +566,7 @@
 
         <button
           id="saveAllBtn"
-          onclick="saveAllTranslated()"
+          onclick="openSheet('saveAllSheet')"
           class="hidden min-h-[48px] px-3 rounded-xl bg-paper border border-line active:bg-ink/10 text-ink text-[13px] font-semibold flex items-center justify-center gap-1 shrink-0 transition-colors"
           title="번역된 페이지 모두 저장"
         >
@@ -593,6 +593,9 @@
             <p class="text-[15px] text-ink leading-relaxed">
               주변에 괜찮은 오타쿠 친구가 있으면 슬쩍 알려 주셔도 됩니다.
               다만 앱 특성상 민감한 부분이 있어 최대한 소수로 운영하려고 합니다. 이 점만 주의 부탁드립니다.
+            </p>
+            <p class="text-[15px] font-semibold text-ink leading-relaxed">
+              번역본은 개인 감상용입니다. 재업로드와 불법 유포는 삼가 주시기 바랍니다.
             </p>
           </div>
 
@@ -811,6 +814,30 @@
     </div>
 
     <!-- ==================== 7. SETTINGS BOTTOM SHEET ==================== -->
+    <div id="saveAllSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
+      <div onclick="closeSheet('saveAllSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
+      <div class="sheet-panel relative bg-paper rounded-t-[24px] max-h-[80%] flex flex-col translate-y-full border-t border-line">
+        <div class="pt-2.5 pb-1 flex justify-center shrink-0" onclick="closeSheet('saveAllSheet')">
+          <div class="w-9 h-1 rounded-full bg-ink/20"></div>
+        </div>
+        <div class="px-5 pt-2 pb-4 overflow-y-auto safe-bottom">
+          <h2 class="text-[17px] font-bold text-ink">전체 저장</h2>
+          <button
+            onclick="saveAllTranslated()"
+            class="mt-4 w-full min-h-[48px] px-4 rounded-xl bg-primary active:bg-primary/85 text-onprimary text-[14px] font-semibold"
+          >
+            사진으로 저장
+          </button>
+          <button
+            onclick="savePdf()"
+            class="mt-2 w-full min-h-[48px] px-4 rounded-xl border border-line bg-paper active:bg-ink/10 text-ink text-[14px] font-semibold"
+          >
+            PDF로 저장
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div id="settingsSheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
       <div onclick="closeSheet('settingsSheet')" class="sheet-backdrop absolute inset-0 bg-black/35 opacity-0"></div>
       <div class="sheet-panel relative bg-paper rounded-t-[20px] max-h-[88%] flex flex-col translate-y-full border-t border-line">
@@ -984,6 +1011,9 @@
               괜찮은 오타쿠 친구가 있으면 알려 주셔도 됩니다.
               다만 앱 특성상 민감한 부분이 있어 최대한 소수로 운영하려고 합니다. 이 점만 주의 부탁드립니다.
             </p>
+            <p class="text-[12px] font-semibold text-ink leading-relaxed">
+              번역본은 개인 감상용입니다. 재업로드와 불법 유포는 삼가 주시기 바랍니다.
+            </p>
             <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] leading-relaxed">
               <dt class="text-muted">번역 AI</dt><dd class="text-ink">Google Gemini (3 Flash)</dd>
               <dt class="text-muted">서버</dt><dd class="text-ink">Vercel 무료 호스팅만 사용합니다</dd>
@@ -1140,11 +1170,15 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2027-01-01c';
+    const APP_VERSION = '2027-01-02a';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
     const CHANGELOG = [
+      { date: '2027-01-02', items: [
+        '전체 저장이 잘 되지 않던 문제를 줄였습니다.',
+        '전체 저장에서 PDF로도 저장할 수 있습니다.',
+      ] },
       { date: '2027-01-01', items: [
         '번역문이 말풍선 테두리와 배경 그림을 덜 가립니다.',
       ] },
@@ -1405,8 +1439,11 @@
             db.createObjectStore('sessions', { keyPath: 'id' });
             db.createObjectStore('blobs'); // key: `${sessionId}|${pageId}|o` (original) or `|t` (translated)
           };
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            req.result.onclose = () => { dbPromise = null; };
+            resolve(req.result);
+          };
+          req.onerror = () => { dbPromise = null; reject(req.error); };
         });
       }
       return dbPromise;
@@ -1414,9 +1451,16 @@
 
     // Runs `fill(stores, out)` inside one transaction; resolves with `out` once it has committed.
     async function idbTx(mode, fill) {
-      const db = await openDB();
+      const stores = ['sessions', 'blobs'];
+      let tx;
+      try {
+        tx = (await openDB()).transaction(stores, mode);
+      } catch (err) {
+        if (err?.name !== 'InvalidStateError') throw err;
+        dbPromise = null; // iOS closed the connection (often after the app was in the background): open a new one
+        tx = (await openDB()).transaction(stores, mode);
+      }
       return new Promise((resolve, reject) => {
-        const tx = db.transaction(['sessions', 'blobs'], mode);
         const out = {};
         fill({ sessions: tx.objectStore('sessions'), blobs: tx.objectStore('blobs') }, out);
         tx.oncomplete = () => resolve(out);
@@ -4845,39 +4889,138 @@
 
     const pictureExt = (blob) => (blob.type === 'image/png' ? 'png' : 'jpg');
 
+    let preparedSave = null; // { blobs, files }: kept when the share sheet did not open, so the next tap is instant
+
+    // Every page as a file in memory. Pictures of a reopened comic live in the phone's database, and the
+    // share sheet fails without a word when iOS has closed the connection to it.
+    async function prepareSaveAll(pages) {
+      const now = Date.now();
+      const files = [];
+      for (const [i, p] of pages.entries()) {
+        const taken = now - (pages.length - 1 - i) * 1000; // one second apart, last page = now
+        files.push(new File(
+          [await withTakenDate(p.translatedBlob, new Date(taken)).arrayBuffer()],
+          `${String(i + 1).padStart(String(pages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.${pictureExt(p.translatedBlob)}`,
+          { type: p.translatedBlob.type, lastModified: taken }
+        ));
+      }
+      return files;
+    }
+
     async function saveAllTranslated() {
-      const translatedPages = state.pages.filter((p) => p.translatedBlob);
-      if (translatedPages.length === 0) return;
+      const pages = state.pages.filter((p) => p.translatedBlob);
+      if (pages.length === 0) return;
+      const started = Date.now();
+      const same = preparedSave?.blobs.length === pages.length && preparedSave.blobs.every((b, i) => b === pages[i].translatedBlob);
+      let files;
+      try {
+        files = same ? preparedSave.files : await prepareSaveAll(pages);
+      } catch (err) {
+        logEvent('error', 'save_read_failed', { name: err?.name, message: String(err?.message || err).slice(0, 200) });
+        showToast('그림을 읽지 못했습니다. 앱을 완전히 닫았다가 다시 여세요.', 'error');
+        return;
+      }
+      preparedSave = null;
 
       // iPhone: one share sheet with every page ("이미지 N개 저장" puts them in Photos).
-      // Repeated <a download> clicks mostly fail there and would land in the Files app anyway.
-      const now = Date.now();
-      const files = translatedPages.map((p, i) => {
-        const taken = now - (translatedPages.length - 1 - i) * 1000; // one second apart, last page = now
-        return new File(
-          [withTakenDate(p.translatedBlob, new Date(taken))],
-          `${String(i + 1).padStart(String(translatedPages.length).length + 1, '0')}_${p.name.replace(/\.[^.]+$/, '')}_ko.${pictureExt(p.translatedBlob)}`,
-          { type: p.translatedBlob.type, lastModified: taken }
-        );
-      });
+      // Only files are passed: with a title iOS may treat it as text and leave out "이미지 저장".
+      if (navigator.canShare && navigator.canShare({ files })) {
+        const opened = Date.now();
+        logEvent('info', 'save_all_share', { count: files.length, kb: Math.round(files.reduce((sum, f) => sum + f.size, 0) / 1024), prepareMs: opened - started });
+        try {
+          await navigator.share({ files });
+          logEvent('info', 'save_all_shared', { ms: Date.now() - opened });
+        } catch (err) {
+          const cancelled = err?.name === 'AbortError';
+          logEvent(cancelled ? 'info' : 'warn', 'save_all_share_failed', { ms: Date.now() - opened, name: err?.name, message: String(err?.message || err).slice(0, 200) });
+          if (cancelled) return;
+          preparedSave = { blobs: pages.map((p) => p.translatedBlob), files };
+          showToast('저장 창을 열지 못했습니다. 한 번 더 누르세요.', 'error');
+        }
+        return;
+      }
+
+      for (const file of files) {
+        triggerBlobDownload(file, file.name);
+        await new Promise((r) => setTimeout(r, 180));
+      }
+      showToast(`${files.length}장을 저장하는 중입니다.`);
+    }
+
+    // Width and height from the header of a JPEG, without decoding the picture.
+    function jpegSize(bytes) {
+      for (let i = 2; i < bytes.length - 9;) {
+        const marker = bytes[i + 1];
+        if (marker >= 0xC0 && marker <= 0xC2) return { h: (bytes[i + 5] << 8) | bytes[i + 6], w: (bytes[i + 7] << 8) | bytes[i + 8] };
+        i += 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
+      }
+      throw new Error('no size in JPEG');
+    }
+
+    // One PDF page per picture, all equally wide. The JPEGs go in as they are, so nothing is lost.
+    async function buildPdf(blobs) {
+      const parts = [];
+      const offsets = [];
+      let length = 0;
+      const add = (part) => { parts.push(part); length += part.size ?? part.length; }; // text here is ASCII only
+      const object = (n, head, stream) => {
+        offsets[n] = length;
+        add(`${n} 0 obj\n${head}\n`);
+        if (stream) { add('stream\n'); add(stream); add('\nendstream\n'); }
+        add('endobj\n');
+      };
+      add('%PDF-1.4\n');
+      object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+      object(2, `<< /Type /Pages /Count ${blobs.length} /Kids [${blobs.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
+      for (let i = 0; i < blobs.length; i++) {
+        let blob = blobs[i];
+        if (blob.type === 'image/png') { // pages drawn before 2026-12-23
+          const url = URL.createObjectURL(blob);
+          const { canvas } = await drawToCanvas(url, {});
+          URL.revokeObjectURL(url);
+          blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.92));
+          releaseCanvas(canvas);
+        }
+        const bytes = await blob.arrayBuffer();
+        blob = new Blob([bytes]);
+        const { w, h } = jpegSize(new Uint8Array(bytes));
+        const W = 595;
+        const H = Math.round((W * h) / w);
+        const n = 3 + i * 3;
+        const draw = `q ${W} 0 0 ${H} 0 0 cm /P Do Q`;
+        object(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /P ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
+        object(n + 1, `<< /Length ${draw.length} >>`, draw);
+        object(n + 2, `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${blob.size} >>`, blob);
+      }
+      const start = length;
+      add(`xref\n0 ${offsets.length}\n0000000000 65535 f \n`);
+      for (const at of offsets.slice(1)) add(`${String(at).padStart(10, '0')} 00000 n \n`);
+      add(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`);
+      return new Blob(parts, { type: 'application/pdf' });
+    }
+
+    async function savePdf() {
+      const blobs = state.pages.map((p) => p.translatedBlob).filter(Boolean);
+      let pdf;
       try {
-        if (navigator.canShare && navigator.canShare({ files })) {
-          logEvent('info', 'save_all_share', { count: files.length });
-          await navigator.share({ files, title: `번역본 ${files.length}장` });
+        pdf = await buildPdf(blobs);
+      } catch (err) {
+        logEvent('error', 'pdf_failed', { message: String(err?.message || err).slice(0, 200) });
+        showToast('PDF를 만들지 못했습니다.', 'error');
+        return;
+      }
+      const day = new Date();
+      const fileName = `manhwa_${day.getFullYear()}${String(day.getMonth() + 1).padStart(2, '0')}${String(day.getDate()).padStart(2, '0')}_${blobs.length}p.pdf`;
+      const file = new File([pdf], fileName, { type: 'application/pdf' });
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file] });
           return;
         }
       } catch (err) {
         if (err?.name === 'AbortError') return;
-        logEvent('warn', 'save_all_share_failed', { name: err?.name, message: String(err?.message || err).slice(0, 200) });
       }
-
-      for (let i = 0; i < translatedPages.length; i++) {
-        const p = translatedPages[i];
-        const baseName = p.name.replace(/\.[^.]+$/, '');
-        triggerBlobDownload(p.translatedBlob, `${String(i + 1).padStart(2, '0')}_${baseName}_ko.${pictureExt(p.translatedBlob)}`);
-        await new Promise((r) => setTimeout(r, 180));
-      }
-      showToast(`${translatedPages.length}장을 저장하는 중입니다.`);
+      triggerBlobDownload(pdf, fileName);
     }
 
     function triggerBlobDownload(blob, fileName) {
