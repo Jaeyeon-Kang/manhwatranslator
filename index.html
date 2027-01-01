@@ -566,7 +566,7 @@
 
         <button
           id="saveAllBtn"
-          onclick="openSheet('saveAllSheet')"
+          onclick="onSaveAll()"
           class="hidden min-h-[48px] px-3 rounded-xl bg-paper border border-line active:bg-ink/10 text-ink text-[13px] font-semibold flex items-center justify-center gap-1 shrink-0 transition-colors"
           title="번역된 페이지 모두 저장"
         >
@@ -871,7 +871,7 @@
               <i data-lucide="history" stroke-width="1.75" class="w-5 h-5 text-ink shrink-0" aria-hidden="true"></i>
               <span class="min-w-0 flex-1">
                 <span class="block text-[14px] font-semibold text-ink">업데이트 내역</span>
-                <span id="appVersionText" class="block text-[12px] text-muted"></span>
+                <span id="appVersionText" onclick="onVersionTap()" class="block text-[12px] text-muted"></span>
               </span>
               <i data-lucide="chevron-down" stroke-width="1.75" class="w-4 h-4 text-muted shrink-0" aria-hidden="true"></i>
             </summary>
@@ -1177,7 +1177,6 @@
     const CHANGELOG = [
       { date: '2027-01-02', items: [
         '전체 저장이 잘 되지 않던 문제를 줄였습니다.',
-        '전체 저장에서 PDF로도 저장할 수 있습니다.',
       ] },
       { date: '2027-01-01', items: [
         '번역문이 말풍선 테두리와 배경 그림을 덜 가립니다.',
@@ -4888,6 +4887,29 @@
     }
 
     const pictureExt = (blob) => (blob.type === 'image/png' ? 'png' : 'jpg');
+
+    // Admin: 설정 > 업데이트 내역, tap the version 7 times quickly (again to turn it off). Remembered on this phone.
+    // It only hides an extra menu; it protects nothing.
+    let versionTaps = [];
+    function isAdmin() {
+      try { return localStorage.getItem('manga_tr_admin') === '1'; } catch (_) { return false; }
+    }
+
+    function onVersionTap() {
+      const now = Date.now();
+      versionTaps = [...versionTaps.filter((t) => now - t < 4000), now];
+      if (versionTaps.length < 7) return;
+      versionTaps = [];
+      const on = !isAdmin();
+      try { localStorage.setItem('manga_tr_admin', on ? '1' : '0'); } catch (_) {}
+      showToast(on ? '관리자 모드를 켰습니다.' : '관리자 모드를 껐습니다.');
+    }
+
+    // Everyone saves pictures right away; the admin chooses between pictures and a PDF.
+    function onSaveAll() {
+      if (isAdmin()) openSheet('saveAllSheet');
+      else saveAllTranslated();
+    }
 
     let preparedSave = null; // { blobs, files }: kept when the share sheet did not open, so the next tap is instant
 
