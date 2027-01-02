@@ -456,8 +456,9 @@
           </button>
         </div>
 
-        <!-- Batch progress: slim bar so the page being read stays visible -->
-        <div id="batchBar" class="hidden shrink-0 mx-3 mt-1.5 px-3 py-2 rounded-xl bg-surface flex items-center gap-2.5">
+        <!-- Batch progress: floats over the bottom edge of the picture, so the picture never moves -->
+        <div class="relative shrink-0 h-0">
+        <div id="batchBar" class="hidden absolute bottom-1 left-3 right-3 z-20 px-3 py-2 rounded-xl bg-surface border border-line shadow-sm flex items-center gap-2.5">
           <i data-lucide="loader-2" stroke-width="1.75" class="w-4 h-4 text-ink animate-spin shrink-0"></i>
           <div class="flex-1 min-w-0">
             <p id="batchProgressText" class="text-[12px] font-semibold text-ink leading-snug break-keep">번역 중…</p>
@@ -472,6 +473,7 @@
             <i data-lucide="pause" stroke-width="1.75" class="w-3.5 h-3.5"></i>
             <span>일시정지</span>
           </button>
+        </div>
         </div>
 
         <!-- ==================== 3. HORIZONTAL THUMBNAIL STRIP (Drag-to-Reorder + Append) ==================== -->
@@ -1170,12 +1172,13 @@
     // =========================================================================
     // DIAGNOSTIC LOG (kept on this device; copy it and paste to an AI to debug)
     // =========================================================================
-    const APP_VERSION = '2027-01-02c';
+    const APP_VERSION = '2027-01-02d';
 
     // Update log shown in 설정 > 업데이트 내역. Add new entries at the top.
     // Only what users will notice: new features and big fixes, one short line each.
     const CHANGELOG = [
       { date: '2027-01-02', items: [
+        '그림을 붙여넣을 때 화면이 깜빡이지 않습니다.',
         '번역문이 원문 자리에 더 정확하게 들어갑니다.',
         '사진을 밀어서 여러 장 선택해도 순서가 섞이지 않습니다.',
         '전체 저장이 잘 되지 않던 문제를 줄였습니다.',
@@ -1884,23 +1887,26 @@
     // =========================================================================
     // TOAST NOTIFICATION
     // =========================================================================
+    // One message at a time: a new one replaces the text of the one on screen, so nothing stacks or blinks.
+    let toast = null;
     function showToast(message, type = 'default') {
-      const container = document.getElementById('toastContainer');
-      const el = document.createElement('div');
-      const colorClass = type === 'error'
-        ? 'bg-red-600 text-white'
-        : 'bg-ink text-onink';
-
-      el.className = `${colorClass} px-3.5 py-2 rounded-xl text-[12px] font-semibold shadow-md transition-all duration-200 opacity-0 -translate-y-1 text-center max-w-[92%]`;
+      const fresh = !toast;
+      if (fresh) {
+        toast = document.createElement('div');
+        document.getElementById('toastContainer').appendChild(toast);
+      }
+      const el = toast;
+      clearTimeout(el.timer);
+      const base = `${type === 'error' ? 'bg-red-600 text-white' : 'bg-ink text-onink'} px-3.5 py-2 rounded-xl text-[12px] font-semibold shadow-md transition-opacity duration-200 text-center max-w-[92%]`;
       el.textContent = message;
-      container.appendChild(el);
-
-      requestAnimationFrame(() => {
-        el.classList.remove('opacity-0', '-translate-y-1');
-      });
-
-      setTimeout(() => {
-        el.classList.add('opacity-0', '-translate-y-1');
+      el.className = fresh ? `${base} opacity-0` : base;
+      if (fresh) {
+        el.offsetHeight; // start from invisible
+        el.className = base;
+      }
+      el.timer = setTimeout(() => {
+        toast = null;
+        el.classList.add('opacity-0');
         setTimeout(() => el.remove(), 220);
       }, type === 'error' ? 5000 : 2400);
     }
@@ -1932,7 +1938,14 @@
 
     // Button: reads the clipboard directly. On iPhone a small "붙여넣기" bubble appears; tapping it allows the read.
     // Several copied photos arrive as several items, in the order they were copied.
+    let pasting = false;
     async function pasteImagesFromClipboard() {
+      if (pasting) return; // a second tap while the first is still being read would cancel it
+      pasting = true;
+      try { await readClipboardImages(); } finally { pasting = false; }
+    }
+
+    async function readClipboardImages() {
       if (!navigator.clipboard?.read) {
         showToast('이 브라우저에서는 붙여넣기를 사용할 수 없습니다. "앨범에서 선택"을 사용하세요.', 'error');
         return;
@@ -1967,7 +1980,6 @@
       }
       try { localStorage.setItem(STORAGE_KEYS.PASTE_HINT_DONE, '1'); } catch (_) {}
       if (await addImageFiles(files, { source: 'paste' })) {
-        lastPasteAt = Date.now();
         // Show the newest page so the user sees it landed at the end.
         requestAnimationFrame(() => {
           const strip = document.getElementById('thumbStrip');
@@ -1975,16 +1987,6 @@
         });
       }
     }
-
-    // Copy-paste loop: after pasting, the user goes to another app to copy the next image.
-    // When they come back, make the paste button stand out.
-    let lastPasteAt = 0;
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible' || Date.now() - lastPasteAt > 15 * 60 * 1000) return;
-      const tile = document.getElementById('pasteTile');
-      tile.classList.add('ring-4', 'ring-primary/30', 'animate-pulse');
-      setTimeout(() => tile.classList.remove('ring-4', 'ring-primary/30', 'animate-pulse'), 4000);
-    });
 
     // Keyboard paste (Cmd/Ctrl+V on a computer or iPad keyboard). Text boxes keep their normal paste.
     function setupPaste() {
@@ -2135,7 +2137,7 @@
         showToast(imageFiles.length > 1
           ? `${last - imageFiles.length + 1}~${last}번째 장으로 추가했습니다. 다음 장도 복사해 오세요`
           : `${last}번째 장으로 추가했습니다. 다음 장도 복사해 오세요`);
-      } else {
+      } else if (!swiped) {
         showToast(`${imageFiles.length}장 추가했습니다.`);
       }
       maybeAutoTranslate();
@@ -2357,15 +2359,15 @@
       document.getElementById('fsPageCount').textContent = `${state.currentIndex + 1} / ${total}`;
 
       if (isTranslated && state.isPeeking) {
-        fsImg.src = page.originalUrl;
+        setSrc(fsImg, page.originalUrl);
         fsBadge.textContent = '원본';
         fsBadge.classList.remove('hidden');
       } else if (isTranslated) {
-        fsImg.src = page.translatedUrl;
+        setSrc(fsImg, page.translatedUrl);
         fsBadge.textContent = '한국어';
         fsBadge.classList.remove('hidden');
       } else {
-        fsImg.src = page.originalUrl;
+        setSrc(fsImg, page.originalUrl);
         const pending = batchStatusLabel(page);
         fsBadge.textContent = pending;
         fsBadge.classList.toggle('hidden', !pending);
@@ -2823,6 +2825,11 @@
     // =========================================================================
     // MAIN UI RENDERER
     // =========================================================================
+    // Setting the same address again makes Safari load the picture again, which blinks.
+    function setSrc(img, url) {
+      if (img.getAttribute('src') !== url) img.src = url;
+    }
+
     function renderUI() {
       const total = state.pages.length;
       const page = getCurrentPage();
@@ -2868,8 +2875,8 @@
       if (isTranslated && state.compareMode === 'slider') {
         holdArea.classList.add('hidden');
         sliderArea.classList.remove('hidden');
-        document.getElementById('sliderBeforeImg').src = page.originalUrl;
-        document.getElementById('sliderAfterImg').src = page.translatedUrl;
+        setSrc(document.getElementById('sliderBeforeImg'), page.originalUrl);
+        setSrc(document.getElementById('sliderAfterImg'), page.translatedUrl);
         document.getElementById('sliderBeforeClip').style.clipPath = `inset(0 ${100 - state.sliderPercent}% 0 0)`;
         document.getElementById('sliderDivider').style.left = `${state.sliderPercent}%`;
       } else {
@@ -2877,17 +2884,17 @@
         holdArea.classList.remove('hidden');
 
         if (isTranslated && state.isPeeking) {
-          mainImage.src = page.originalUrl;
+          setSrc(mainImage, page.originalUrl);
           imageBadge.textContent = '원본';
           imageBadge.className = 'absolute top-2 left-2 px-2 py-0.5 rounded-md bg-ink/85 text-onink text-[11px] font-semibold pointer-events-none';
           holdHintBadge.classList.add('hidden');
         } else if (isTranslated) {
-          mainImage.src = page.translatedUrl;
+          setSrc(mainImage, page.translatedUrl);
           imageBadge.textContent = '한국어';
           imageBadge.className = 'absolute top-2 left-2 px-2 py-0.5 rounded-md bg-surface/95 text-ink border border-line text-[11px] font-semibold pointer-events-none';
           holdHintBadge.classList.toggle('hidden', !state.normalArrowsVisible);
         } else {
-          mainImage.src = page.originalUrl;
+          setSrc(mainImage, page.originalUrl);
           const pending = batchStatusLabel(page);
           imageBadge.textContent = pending;
           imageBadge.className = 'absolute top-2 left-2 px-2 py-0.5 rounded-md bg-surface/95 text-muted border border-line text-[11px] font-semibold pointer-events-none';
@@ -2942,26 +2949,30 @@
 
     function renderThumbStrip() {
       const strip = document.getElementById('thumbStrip');
-      strip.innerHTML = '';
+      while (strip.children.length > state.pages.length) strip.lastChild.remove();
 
       state.pages.forEach((p, idx) => {
-        const isActive = idx === state.currentIndex;
-        const card = document.createElement('div');
-        card.setAttribute('data-thumb-index', idx);
-        card.className = `relative shrink-0 w-12 h-16 rounded-lg overflow-hidden bg-surface border-2 transition-all cursor-pointer select-none ${
-          isActive ? 'border-primary' : 'border-line opacity-75'
+        let card = strip.children[idx];
+        if (card?.dataset.pageId !== p.id) {
+          const fresh = document.createElement('div');
+          fresh.dataset.pageId = p.id;
+          fresh.setAttribute('data-thumb-index', idx);
+          fresh.innerHTML = `
+            <img alt="${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
+            <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-onink text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
+            <span></span>
+          `;
+          attachPointerReorder(fresh, idx, 'data-thumb-index', () => goToPage(idx));
+          if (card) card.replaceWith(fresh); else strip.appendChild(fresh);
+          card = fresh;
+        }
+        const [img, , dot] = card.children;
+        setSrc(img, p.translatedUrl || p.originalUrl);
+        card.className = `relative shrink-0 w-12 h-16 rounded-lg overflow-hidden bg-surface border-2 cursor-pointer select-none ${
+          idx === state.currentIndex ? 'border-primary' : 'border-line opacity-75'
         }`;
-
-        card.innerHTML = `
-          <img src="${p.translatedUrl || p.originalUrl}" alt="${idx + 1}" class="w-full h-full object-cover pointer-events-none" />
-          <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-ink/80 text-onink text-[9px] font-bold tabular-nums leading-tight">${idx + 1}</span>
-          ${p.translatedUrl ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-done ring-1 ring-surface"></span>' : ''}
-          ${!p.translatedUrl && p.failed ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500 ring-1 ring-surface"></span>' : ''}
-          ${p === state.batchPage ? '<span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-ink ring-2 ring-surface animate-pulse"></span>' : ''}
-        `;
-
-        attachPointerReorder(card, idx, 'data-thumb-index', () => goToPage(idx));
-        strip.appendChild(card);
+        const color = p === state.batchPage ? 'bg-ink ring-2 animate-pulse' : p.translatedUrl ? 'bg-done ring-1' : p.failed ? 'bg-red-500 ring-1' : 'hidden';
+        dot.className = `absolute top-0.5 right-0.5 w-2 h-2 rounded-full ring-surface ${color}`;
       });
     }
 
@@ -3215,11 +3226,14 @@
     function showUndoToast(message, ms, onUndo, label = '실행 취소') {
       const container = document.getElementById('toastContainer');
       const el = document.createElement('div');
-      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-ink text-onink text-[13px] font-semibold shadow-lg flex items-center gap-3';
+      el.className = 'pointer-events-auto px-3 py-2 rounded-xl bg-ink text-onink text-[13px] font-semibold shadow-lg flex items-center gap-3 transition-opacity duration-200';
       el.innerHTML = `<span></span><button type="button" class="h-8 px-3 rounded-lg bg-surface text-ink text-[12px] font-bold"></button>`;
       el.querySelector('button').textContent = label;
       el.querySelector('span').textContent = message;
-      const close = () => el.remove();
+      const close = () => {
+        el.classList.add('opacity-0', 'pointer-events-none');
+        setTimeout(() => el.remove(), 220);
+      };
       el.querySelector('button').addEventListener('click', () => {
         close();
         onUndo();
@@ -3369,6 +3383,7 @@
 
       const resumed = state.batchPaused;
       state.batchPaused = false;
+      state.batchPage = targets[0];
       beginRun();
       logEvent('info', 'batch_start', {
         targets: targets.length,
@@ -3402,11 +3417,17 @@
             }
             throw err;
           }
-          renderUI();
+          if (state.autoPending) { // pages added meanwhile join this run
+            state.autoPending = false;
+            const added = nextBatchTargets().filter((p) => !targets.includes(p));
+            targets.push(...added);
+            if (await serverJobsAvailable()) await sendPagesAhead(added);
+          }
         }
         logEvent('info', 'batch_done', { done, skipped });
         if (skipped) setTimeout(repairBlankPages, 1500);
-        showToast(skipped ? `${done}장을 번역했습니다. ${skipped}장은 번역하지 못해 건너뛰었습니다.` : `${done}장을 모두 번역했습니다.`);
+        if (skipped) showToast(`${done}장을 번역했습니다. ${skipped}장은 번역하지 못해 건너뛰었습니다.`);
+        else if (done > 1) showToast(`${done}장을 모두 번역했습니다.`);
       } catch (err) {
         const remaining = nextBatchTargets();
         state.batchPaused = remaining.length > 0;
@@ -3495,7 +3516,7 @@
         if (ok) jobUpload.done++; else failed++;
         if (jobUpload.done + failed < jobUpload.total) return;
         logEvent('info', 'jobs_sent', { sent: jobUpload.done, of: jobUpload.total });
-        if (!failed) showToast('이제 다른 앱을 보셔도 됩니다. 번역은 계속됩니다.');
+        if (!failed && jobUpload.total > 1) showToast('이제 다른 앱을 보셔도 됩니다. 번역은 계속됩니다.');
       };
       for (const [i, page] of toSend.entries()) {
         throwIfStopped();
@@ -5275,16 +5296,17 @@
     // =========================================================================
     // SETTINGS & BOTTOM SHEETS
     // =========================================================================
+    const sheetTimers = {};
     function openSheet(id) {
       const sheet = document.getElementById(id);
       if (!sheet) return;
+      clearTimeout(sheetTimers[id]); // it may still be closing
       if (id === 'settingsSheet') renderLogSummary();
-      sheet.classList.remove('hidden');
-      requestAnimationFrame(() => {
-        sheet.querySelector('.sheet-backdrop')?.classList.remove('opacity-0');
-        sheet.querySelector('.sheet-panel')?.classList.remove('translate-y-full');
-      });
       lucide.createIcons();
+      sheet.classList.remove('hidden');
+      sheet.offsetHeight; // start the slide from below the screen
+      sheet.querySelector('.sheet-backdrop')?.classList.remove('opacity-0');
+      sheet.querySelector('.sheet-panel')?.classList.remove('translate-y-full');
     }
 
     function closeSheet(id) {
@@ -5292,9 +5314,8 @@
       if (!sheet) return;
       sheet.querySelector('.sheet-backdrop')?.classList.add('opacity-0');
       sheet.querySelector('.sheet-panel')?.classList.add('translate-y-full');
-      setTimeout(() => {
-        sheet.classList.add('hidden');
-      }, 240);
+      clearTimeout(sheetTimers[id]);
+      sheetTimers[id] = setTimeout(() => sheet.classList.add('hidden'), 300); // after the slide (0.28 s)
     }
 
     // Pull a sheet down to close it: from its top part any time, from its content
